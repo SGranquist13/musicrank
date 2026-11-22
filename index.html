@@ -5,16 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MusicRank</title>
 <meta name="description" content="Listen through an artist's entire discography and rank every album and song.">
+<link rel="preconnect" href="https://itunes.apple.com">
+<link rel="preconnect" href="https://is1-ssl.mzstatic.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Instrument+Sans:wght@400..700&family=Fraunces:opsz,wght@9..144,600..800&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header class="top">
   <a href="#" class="logo" id="home">Music<span>Rank</span></a>
   <form id="searchForm" class="search">
-    <input id="q" type="search" placeholder="Search an artist…" autocomplete="off" required>
+    <input id="q" type="search" placeholder="Search an artist…" autocomplete="off" required
+      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
     <button>Search</button>
+    <ul id="suggest" class="suggest" role="listbox" hidden></ul>
   </form>
 </header>
 
@@ -38,6 +43,6 @@
 </div>
 
 <footer class="foot">Data &amp; 30-second previews via the iTunes Search API. Rankings are saved in your browser.</footer>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

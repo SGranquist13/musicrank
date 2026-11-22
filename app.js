@@ -60,6 +60,36 @@ function itunes(path, params) {
   });
 }
 const cache = {};
+// Catalog responses also persist in localStorage (one key per entry, trimmed to the fields we use),
+// so revisits skip the network. Ratings live under KEY and are never touched by eviction.
+const CK = 'musicrank:c1:';
+const FIELDS = ['wrapperType', 'artistId', 'artistName', 'primaryGenreName', 'collectionId', 'collectionName', 'collectionViewUrl',
+  'artworkUrl100', 'releaseDate', 'trackCount', 'trackId', 'trackName', 'trackNumber', 'discNumber', 'trackTimeMillis', 'previewUrl'];
+const trim = r => Object.fromEntries(FIELDS.filter(f => r[f] != null).map(f => [f, r[f]]));
+const DAY = 864e5;
+function pget(key, ttl) {
+  if (cache[key]) return cache[key];
+  try {
+    const e = JSON.parse(localStorage.getItem(CK + key));
+    if (e && Date.now() - e.t < ttl) return (cache[key] = e.d);
+  } catch {}
+}
+function pset(key, data) {
+  cache[key] = data;
+  const v = JSON.stringify({ t: Date.now(), d: data });
+  for (let i = 0; i < 3; i++) {
+    try { localStorage.setItem(CK + key, v); return data; } catch {
+      // Full: drop the oldest half of cached entries and try again.
+      try {
+        const ks = Object.keys(localStorage).filter(k => k.startsWith(CK))
+          .map(k => [k, JSON.parse(localStorage.getItem(k))?.t || 0]).sort((a, b) => a[1] - b[1]);
+        if (!ks.length) return data;
+        ks.slice(0, Math.ceil(ks.length / 2)).forEach(([k]) => localStorage.removeItem(k));
+      } catch { return data; }
+    }
+  }
+  return data;
+}
 // iTunes has no album-type field, so classify by name + size.
 function kindOf(a) {
   const n = a.collectionName;
@@ -72,7 +102,7 @@ const KINDS = [['album', 'Albums'], ['ep', 'EPs'], ['single', 'Singles'], ['othe
 async function getDiscography(artistId) {
   const ck = artistId + (prefs.deluxe ? ':dlx' : ':std');
   if (cache[ck]) return cache[ck];
-  const d = cache['raw' + artistId] ||= await itunes('lookup', { id: artistId, entity: 'album', limit: 200 });
+  const d = pget('raw' + artistId, DAY) || pset('raw' + artistId, { results: (await itunes('lookup', { id: artistId, entity: 'album', limit: 200 })).results.map(trim) });
   const artist = d.results.find(r => r.wrapperType === 'artist');
   const all = d.results.filter(r => r.wrapperType === 'collection' && String(r.artistId) === String(artistId))
     .map(r => ({ ...r, kind: kindOf(r) }))
@@ -99,13 +129,29 @@ async function getDiscography(artistId) {
   const main = albums.filter(a => a.kind === 'album');
   return (cache[ck] = { artist, albums, all, main: main.length ? main : albums });
 }
+const byTrackOrder = (a, b) => a.discNumber - b.discNumber || a.trackNumber - b.trackNumber;
 async function getTracks(collectionId) {
-  const key = 'c' + collectionId;
-  if (cache[key]) return cache[key];
-  const d = await itunes('lookup', { id: collectionId, entity: 'song' });
-  return (cache[key] = d.results.filter(r => r.wrapperType === 'track').sort((a, b) => a.discNumber - b.discNumber || a.trackNumber - b.trackNumber));
+  const hit = pget('c' + collectionId, 7 * DAY);
+  if (hit) return hit;
+  const d = await itunes('lookup', { id: collectionId, entity: 'song', limit: 200 });
+  return pset('c' + collectionId, d.results.filter(r => r.wrapperType === 'track').map(trim).sort(byTrackOrder));
 }
-async function tracksFor(albums) { return Promise.all(albums.map(a => getTracks(a.collectionId).catch(() => []))); }
+// Fetch many albums' tracks in a few batched lookups (the API takes comma-separated ids)
+// instead of one request per album, which is slow and trips iTunes rate limiting.
+async function tracksFor(albums) {
+  const ids = [...new Set(albums.map(a => String(a.collectionId)))].filter(id => !pget('c' + id, 7 * DAY));
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 20) chunks.push(ids.slice(i, i + 20));
+  await Promise.all(chunks.map(async chunk => {
+    try {
+      const d = await itunes('lookup', { id: chunk.join(','), entity: 'song', limit: 200 });
+      const by = Object.fromEntries(chunk.map(id => [id, []]));
+      d.results.forEach(r => { if (r.wrapperType === 'track' && by[r.collectionId]) by[r.collectionId].push(trim(r)); });
+      chunk.forEach(id => pset('c' + id, by[id].sort(byTrackOrder)));
+    } catch {}
+  }));
+  return albums.map(a => pget('c' + a.collectionId, 7 * DAY) || []);
+}
 function uniqueSongs(trackLists) {
   const seen = new Set();
   return trackLists.flat().filter(t => { const k = songKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
@@ -210,10 +256,17 @@ async function search(q) {
   view.innerHTML = `<p class="muted">Searching…</p>`;
   const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 12 });
   if (!d.results.length) { view.innerHTML = `<p class="muted">No artists found for “${esc(q)}”.</p>`; return; }
-  const covers = await Promise.all(d.results.map(a => itunes('lookup', { id: a.artistId, entity: 'album', limit: 1 }).then(r => r.results.find(x => x.wrapperType === 'collection')?.artworkUrl100).catch(() => '')));
-  view.innerHTML = `<h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map((a, i) => `
-    <a class="card" href="#/artist/${a.artistId}"><img src="${esc(art(covers[i], 300))}" alt="">
+  view.innerHTML = `<h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map(a => `
+    <a class="card" href="#/artist/${a.artistId}"><img data-artist="${a.artistId}" alt="">
     <div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></a>`).join('')}</div>`;
+  // One batched lookup for every artist's latest cover, filled in after the names render.
+  const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
+  // Results come as artist, album, artist, album…; an album's own artistId can differ (collabs), so go by order.
+  let who;
+  r.results.forEach(x => {
+    if (x.wrapperType === 'artist') who = x.artistId;
+    else view.querySelectorAll(`img[data-artist="${who}"]`).forEach(img => { if (!img.src) img.src = art(x.artworkUrl100, 300); });
+  });
 }
 
 const toggles = st => `<div class="toggles">
@@ -464,10 +517,60 @@ function copyText(t) {
   navigator.clipboard?.writeText(t).then(() => alert('Copied to clipboard!'), () => prompt('Copy:', t));
 }
 
+// ---------- search suggestions ----------
+// Debounced artist lookups as you type; results are memoized per query and stale replies are dropped.
+const q = $('#q'), sug = $('#suggest');
+const sugCache = new Map();
+let sugTimer, sugSeq = 0, sugItems = [], sugOn = -1;
+function hideSuggest() { sug.hidden = true; q.setAttribute('aria-expanded', 'false'); sugOn = -1; }
+function renderSuggest(term, results) {
+  sugItems = results.map(a => ({ href: `#/artist/${a.artistId}`, name: a.artistName, genre: a.primaryGenreName || '' }));
+  sugItems.push({ href: `#/search/${encodeURIComponent(term)}`, all: true });
+  const hl = n => { const i = n.toLowerCase().indexOf(term.toLowerCase()); return i < 0 ? esc(n) : `${esc(n.slice(0, i))}<b>${esc(n.slice(i, i + term.length))}</b>${esc(n.slice(i + term.length))}`; };
+  sug.innerHTML = sugItems.map((x, i) => x.all
+    ? `<li role="option" class="all" data-i="${i}">See all results for “${esc(term)}”</li>`
+    : `<li role="option" data-i="${i}"><div>${hl(x.name)}</div><span>${esc(x.genre)}</span></li>`).join('');
+  sugOn = -1; sug.hidden = false; q.setAttribute('aria-expanded', 'true');
+}
+function moveSuggest(d) {
+  if (sug.hidden || !sugItems.length) return;
+  const n = sugItems.length + 1; // positions -1 (input) through n-2
+  sugOn = (sugOn + 1 + d + n) % n - 1;
+  sug.querySelectorAll('li').forEach((li, i) => li.classList.toggle('on', i === sugOn));
+  sug.querySelector('li.on')?.scrollIntoView({ block: 'nearest' });
+}
+function pickSuggest(i) { const x = sugItems[i]; if (!x) return; hideSuggest(); q.blur(); location.hash = x.href; }
+q.addEventListener('input', () => {
+  clearTimeout(sugTimer);
+  const term = q.value.trim();
+  if (term.length < 2) { hideSuggest(); return; }
+  const key = term.toLowerCase();
+  if (sugCache.has(key)) { renderSuggest(term, sugCache.get(key)); return; }
+  sugTimer = setTimeout(async () => {
+    const seq = ++sugSeq;
+    try {
+      const d = await itunes('search', { term, entity: 'musicArtist', limit: 6 });
+      sugCache.set(key, d.results);
+      if (seq === sugSeq && q.value.trim() === term && document.activeElement === q) renderSuggest(term, d.results);
+    } catch {}
+  }, 250);
+});
+q.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(-1); }
+  else if (e.key === 'Escape') hideSuggest();
+  else if (e.key === 'Enter' && !sug.hidden && sugOn >= 0) { e.preventDefault(); pickSuggest(sugOn); }
+});
+q.addEventListener('blur', () => setTimeout(hideSuggest, 100));
+q.addEventListener('focus', () => { if (sugItems.length && q.value.trim().length >= 2 && sugCache.has(q.value.trim().toLowerCase())) renderSuggest(q.value.trim(), sugCache.get(q.value.trim().toLowerCase())); });
+sug.addEventListener('mousedown', e => e.preventDefault()); // keep focus so the click lands
+sug.addEventListener('click', e => { const li = e.target.closest('li'); if (li) pickSuggest(+li.dataset.i); });
+sug.addEventListener('mousemove', e => { const li = e.target.closest('li'); if (li && +li.dataset.i !== sugOn) { sugOn = +li.dataset.i; sug.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', i === sugOn)); } });
+
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
-  closeSheet();
+  closeSheet(); hideSuggest();
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
@@ -476,7 +579,7 @@ async function route() {
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
   window.scrollTo(0, 0);
 }
-$('#searchForm').onsubmit = e => { e.preventDefault(); location.hash = `#/search/${encodeURIComponent($('#q').value.trim())}`; };
+$('#searchForm').onsubmit = e => { e.preventDefault(); clearTimeout(sugTimer); sugSeq++; hideSuggest(); location.hash = `#/search/${encodeURIComponent($('#q').value.trim())}`; };
 $('#home').onclick = e => { e.preventDefault(); location.hash = ''; };
 addEventListener('hashchange', route);
 route();

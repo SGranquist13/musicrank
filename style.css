@@ -35,7 +35,13 @@ h2{font-size:21px;margin:32px 0 12px}
   background:var(--header);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);border-bottom:1px solid var(--line)}
 .logo{font-size:22px}
 .logo span{color:var(--accent)}
-.search{display:flex;gap:8px;flex:1;max-width:440px}
+.search{display:flex;gap:8px;flex:1;max-width:440px;position:relative}
+.suggest{position:absolute;top:calc(100% + 6px);left:0;right:0;margin:0;padding:6px;list-style:none;background:var(--surface);border-radius:var(--radius-sm);box-shadow:0 10px 30px var(--shade),0 0 0 1px var(--line);z-index:10;max-height:60vh;overflow:auto}
+.suggest li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 12px;border-radius:8px;cursor:pointer}
+.suggest li.on{background:var(--surface-2)}
+.suggest li b{font-weight:600}
+.suggest li span{font-size:13px;color:var(--muted);white-space:nowrap}
+.suggest li.all{color:var(--muted);font-size:14px}
 .search input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:10px 16px;font:inherit;outline:none}
 .search input:focus{border-color:var(--accent)}
 .search button{background:var(--text);color:var(--bg);border-radius:999px;font-weight:600;padding:9px 18px}
