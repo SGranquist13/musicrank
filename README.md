@@ -44,3 +44,11 @@ Then open http://localhost:8000.
 ## Hosting on GitHub Pages
 
 In the repo, go to **Settings → Pages → Build and deployment → Deploy from a branch**, then choose `main` and `/ (root)`. The site will be at `https://<user>.github.io/musicrank/`. The empty `.nojekyll` file tells Pages to serve the files as they are.
+
+## Tests
+
+```sh
+node --test
+```
+
+Needs Node 18+ and no install step. `test/load-app.js` runs `app.js` in a sandbox with stub browser globals.
