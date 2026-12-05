@@ -16,3 +16,6 @@ Repo **Settings → Pages → Build and deployment → Deploy from a branch**, t
 The site will be at `https://<user>.github.io/musicrank/`.
 
 Run it locally with `python3 -m http.server`.
+
+## Tests
+`node --test` (Node 18+). No install step: `test/load-app.js` runs `app.js` in a sandbox with stub browser globals.
