@@ -245,11 +245,19 @@ function wireSongRows(ul, tracks, st, after) {
 // ---------- views ----------
 function home() {
   const mine = Object.entries(store).filter(([k, s]) => k !== '_prefs' && s.name);
-  view.innerHTML = `<div class="empty"><h1>Listen anywhere.<br><em>Rate it here.</em></h1>
-    <p class="muted">Pick an artist and play their albums wherever you listen. Tap S–F on each song as it plays.<br>
-    Album ratings and rankings build themselves from your song ratings. Override any you disagree with.</p></div>
-    ${mine.length ? `<h2>Your artists</h2><div class="grid">${mine.map(([id, s]) => `
-      <a class="card" href="#/artist/${id}"><img src="${esc(s.art)}" alt=""><div class="t">${esc(s.name)}</div></a>`).join('')}</div>` : ''}`;
+  const rated = s => Object.values(s.tiers?.songs || {}).reduce((n, a) => n + a.length, 0);
+  view.innerHTML = `<section class="hero-home"><h1>Listen anywhere.<br><em>Rate it here.</em></h1>
+    <p>Rate every song an artist has made, S to F. Album rankings build themselves.</p>
+    <form class="hero-search" id="heroForm"><input id="heroQ" type="search" placeholder="Search for an artist…" autocomplete="off" required
+      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="heroSuggest" aria-label="Search for an artist">
+    <button>Search</button><ul id="heroSuggest" class="suggest" role="listbox" hidden></ul></form></section>
+    ${mine.length ? `<div class="sect-head"><h2>Your artists</h2><span class="eyebrow">${mine.length} artist${mine.length === 1 ? '' : 's'}</span></div>
+      <div class="artists">${mine.map(([id, s]) => `<a class="acard" href="#/artist/${id}"><img src="${esc(s.art)}" alt="">
+        <div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></a>`).join('')}</div>`
+    : `<ol class="steps"><li><b>1</b><strong>Find an artist</strong><span>Search the full catalog.</span></li>
+      <li><b>2</b><strong>Listen anywhere</strong><span>Spotify, Apple Music, YouTube Music, or vinyl.</span></li>
+      <li><b>3</b><strong>Rate each song</strong><span>Tap S–F. Rankings and charts appear on their own.</span></li></ol>`}`;
+  attachSuggest($('#heroForm'), $('#heroQ'), $('#heroSuggest'));
 }
 
 async function search(q) {
@@ -519,9 +527,10 @@ function copyText(t) {
 
 // ---------- search suggestions ----------
 // Debounced artist lookups as you type; results are memoized per query and stale replies are dropped.
-const q = $('#q'), sug = $('#suggest');
 const sugCache = new Map();
-let sugTimer, sugSeq = 0, sugItems = [], sugOn = -1;
+let sugTimer, sugSeq = 0;
+function attachSuggest(form, q, sug) {
+let sugItems = [], sugOn = -1;
 function hideSuggest() { sug.hidden = true; q.setAttribute('aria-expanded', 'false'); sugOn = -1; }
 function renderSuggest(term, results) {
   sugItems = results.map(a => ({ href: `#/artist/${a.artistId}`, name: a.artistName, genre: a.primaryGenreName || '' }));
@@ -566,11 +575,15 @@ q.addEventListener('focus', () => { if (sugItems.length && q.value.trim().length
 sug.addEventListener('mousedown', e => e.preventDefault()); // keep focus so the click lands
 sug.addEventListener('click', e => { const li = e.target.closest('li'); if (li) pickSuggest(+li.dataset.i); });
 sug.addEventListener('mousemove', e => { const li = e.target.closest('li'); if (li && +li.dataset.i !== sugOn) { sugOn = +li.dataset.i; sug.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', i === sugOn)); } });
+form.onsubmit = e => { e.preventDefault(); clearTimeout(sugTimer); sugSeq++; hideSuggest(); location.hash = `#/search/${encodeURIComponent(q.value.trim())}`; };
+}
+attachSuggest($('#searchForm'), $('#q'), $('#suggest'));
 
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
-  closeSheet(); hideSuggest();
+  closeSheet(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
+  document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
@@ -579,7 +592,6 @@ async function route() {
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
   window.scrollTo(0, 0);
 }
-$('#searchForm').onsubmit = e => { e.preventDefault(); clearTimeout(sugTimer); sugSeq++; hideSuggest(); location.hash = `#/search/${encodeURIComponent($('#q').value.trim())}`; };
 $('#home').onclick = e => { e.preventDefault(); location.hash = ''; };
 addEventListener('hashchange', route);
 route();
