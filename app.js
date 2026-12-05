@@ -246,17 +246,18 @@ function wireSongRows(ul, tracks, st, after) {
 function home() {
   const mine = Object.entries(store).filter(([k, s]) => k !== '_prefs' && s.name);
   const rated = s => Object.values(s.tiers?.songs || {}).reduce((n, a) => n + a.length, 0);
-  view.innerHTML = `<section class="hero-home"><h1>Listen anywhere.<br><em>Rate it here.</em></h1>
-    <p>Rate every song an artist has made, S to F. Album rankings build themselves.</p>
-    <form class="hero-search" id="heroForm"><input id="heroQ" type="search" placeholder="Search for an artist…" autocomplete="off" required
+  view.innerHTML = `<section class="hero-home"><p class="kicker">A listening journal</p>
+    <h1>Every song,<br><em>graded.</em></h1>
+    <p class="lede">Play an artist's catalog wherever you like. Rate each track S to F here, and the album rankings write themselves.</p>
+    <form class="hero-search" id="heroForm"><input id="heroQ" type="search" placeholder="Search an artist" autocomplete="off" required
       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="heroSuggest" aria-label="Search for an artist">
-    <button>Search</button><ul id="heroSuggest" class="suggest" role="listbox" hidden></ul></form></section>
-    ${mine.length ? `<div class="sect-head"><h2>Your artists</h2><span class="eyebrow">${mine.length} artist${mine.length === 1 ? '' : 's'}</span></div>
-      <div class="artists">${mine.map(([id, s]) => `<a class="acard" href="#/artist/${id}"><img src="${esc(s.art)}" alt="">
-        <div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></a>`).join('')}</div>`
-    : `<ol class="steps"><li><b>1</b><strong>Find an artist</strong><span>Search the full catalog.</span></li>
-      <li><b>2</b><strong>Listen anywhere</strong><span>Spotify, Apple Music, YouTube Music, or vinyl.</span></li>
-      <li><b>3</b><strong>Rate each song</strong><span>Tap S–F. Rankings and charts appear on their own.</span></li></ol>`}`;
+    <button aria-label="Search">Search <span aria-hidden="true">→</span></button><ul id="heroSuggest" class="suggest" role="listbox" hidden></ul></form></section>
+    ${mine.length ? `<div class="sect-head"><h2>Your artists</h2><span class="mono">${String(mine.length).padStart(2, '0')}</span></div>
+      <div class="artists ${mine.length > 3 ? 'many' : ''}">${mine.map(([id, s], i) => `<a class="acard" href="#/artist/${id}"><figure><img src="${esc(s.art)}" alt=""></figure>
+        <div class="cap"><span class="mono">${String(i + 1).padStart(2, '0')}</span><div><div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></div></div></a>`).join('')}</div>`
+    : `<ol class="steps"><li><span class="mono">01</span><strong>Find an artist</strong><span>Search the full catalog.</span></li>
+      <li><span class="mono">02</span><strong>Listen anywhere</strong><span>Spotify, Apple Music, YouTube Music, or vinyl.</span></li>
+      <li><span class="mono">03</span><strong>Grade each song</strong><span>Tap S to F. Rankings and charts appear on their own.</span></li></ol>`}`;
   attachSuggest($('#heroForm'), $('#heroQ'), $('#heroSuggest'));
 }
 
@@ -265,8 +266,8 @@ async function search(q) {
   const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 12 });
   if (!d.results.length) { view.innerHTML = `<p class="muted">No artists found for “${esc(q)}”.</p>`; return; }
   view.innerHTML = `<h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map(a => `
-    <a class="card" href="#/artist/${a.artistId}"><img data-artist="${a.artistId}" alt="">
-    <div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></a>`).join('')}</div>`;
+    <a class="card" href="#/artist/${a.artistId}"><figure><img data-artist="${a.artistId}" alt=""></figure>
+    <div class="cap"><div><div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></div></div></a>`).join('')}</div>`;
   // One batched lookup for every artist's latest cover, filled in after the names render.
   const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
   // Results come as artist, album, artist, album…; an album's own artistId can differ (collabs), so go by order.
@@ -333,9 +334,10 @@ async function artistPage(id, tab = 'albums', sub) {
         `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('')}</div>
       <div class="grid">${list.map(a => {
         const i = main.indexOf(a), r = i >= 0 ? ratings[i] : { final: tierOf(st, 'albums', albumKey(a)) };
-        return `<a class="card" href="#/album/${id}/${a.collectionId}">${r.final ? `<span class="badge t-${r.final}">${r.final}</span>` : ''}
-          <img loading="lazy" src="${esc(art(a.artworkUrl100, 400))}" alt=""><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div>
-          <div class="s">${year(a.firstDate)} · ${a.trackCount} tracks${r.rated != null && r.rated < r.total && r.rated ? ` · ${r.rated}/${r.total} rated` : ''}</div></a>`;
+        return `<a class="card" href="#/album/${id}/${a.collectionId}"><figure><img loading="lazy" src="${esc(art(a.artworkUrl100, 500))}" alt=""></figure>
+          <div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div>
+          <div class="s">${year(a.firstDate)} · ${a.trackCount} tracks${r.rated != null && r.rated < r.total && r.rated ? ` · ${r.rated}/${r.total} rated` : ''}</div></div>
+          ${r.final ? `<span class="badge t-${r.final}">${r.final}</span>` : ''}</div></a>`;
       }).join('') || '<p class="muted">Nothing here.</p>'}</div>`;
   }
 
@@ -350,8 +352,8 @@ async function artistPage(id, tab = 'albums', sub) {
         <a href="#/album/${id}/${r.a.collectionId}"><div>${esc(r.a.collectionName)}</div>
           <div class="s muted">${year(r.a.firstDate)} · ${r.mine ? `your call (auto ${r.auto || '–'})` : `auto · ${r.rated}/${r.total} songs`}</div></a>
         <span class="badge2 t-${r.final}">${r.final}</span></li>`).join('')}</ol></div>` : '<p class="muted">Rate some songs to see your ranking.</p>'}
-      ${unrated.length ? `<h2>Not rated yet</h2><div class="grid small-grid">${unrated.map(a => `<a class="card" href="#/album/${id}/${a.collectionId}">
-        <img loading="lazy" src="${esc(art(a.artworkUrl100, 200))}" alt=""><div class="t">${esc(a.collectionName)}</div></a>`).join('')}</div>` : ''}`;
+      ${unrated.length ? `<h2>Not rated yet</h2><div class="grid small-grid">${unrated.map(a => `<a class="card" href="#/album/${id}/${a.collectionId}"><figure>
+        <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div class="t">${esc(a.collectionName)}</div></div></a>`).join('')}</div>` : ''}`;
     $('#share').onclick = () => copyText(`My ${artist.artistName} album ranking\n` + ranked.map((r, i) => `${i + 1}. ${r.a.collectionName} (${r.final})`).join('\n'));
   }
 
