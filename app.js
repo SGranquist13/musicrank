@@ -260,14 +260,16 @@ async function seedCovers() {
   // Keep only albums by the seed artist itself, so search noise from other artists stays out.
   const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const parts = await Promise.all(SEEDS.map(async t => {
-    let rs = pget('seed:' + t, 7 * DAY);
-    if (!rs) try { rs = pset('seed:' + t, (await itunes('search', { term: t, entity: 'album', limit: 10 })).results.map(trim)); } catch { rs = []; }
+    let rs = pget('seed2:' + t, 7 * DAY);
+    if (!rs) try { rs = pset('seed2:' + t, (await itunes('search', { term: t, entity: 'album', limit: 40 })).results.map(trim)); } catch { rs = []; }
     return rs.filter(r => norm(r.artistName).includes(norm(t)));
   }));
   return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
 }
 async function galleryCovers() {
-  const seen = new Set(), pick = list => list.filter(x => x.img && !seen.has(x.id) && seen.add(x.id));
+  // One cover per album: editions, remixes and acoustic singles of the same title collapse to one.
+  const base = x => x.artistId + ':' + (x.name || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s*-\s*(single|ep)$/, '').trim();
+  const seen = new Set(), pick = list => list.filter(x => x.img && !seen.has(base(x)) && seen.add(base(x)));
   const own = pick(ownCovers());
   if (own.length >= 24) return own;
   return [...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId);
@@ -300,7 +302,7 @@ function mountGallery(root, items, onPick) {
       const x = sx + (mod(rr, 2) ? cell / 2 : 0), y = sy;
       const key = k + ',' + rr;
       if (s.key !== key) {
-        s.key = key; const it = items[mod(k * 3 + rr * 5 + ((k * rr) & 3), items.length)] || null; s.item = it;
+        s.key = key; const it = items[((Math.imul(k, 73856093) ^ Math.imul(rr, 19349663)) >>> 0) % items.length] || null; s.item = it;
         s.sc = [.8, .9, 1][mod(k * 7 + rr * 3, 3)];
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
