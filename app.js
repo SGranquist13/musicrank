@@ -32,7 +32,7 @@ function setTier(st, kind, id, tier) {
   TIERS.forEach(t => { const a = st.tiers[kind][t]; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); });
   if (tier) st.tiers[kind][tier].push(id);
   save();
-  onGrade?.(st, kind, id, prev, tier);
+  if (typeof onGrade === 'function') onGrade(st, kind, id, prev, tier); // defined by extras.js in the browser
 }
 const baseTitle = MR.baseTitle;
 const songKey = t => 's:' + t.trackName.toLowerCase()

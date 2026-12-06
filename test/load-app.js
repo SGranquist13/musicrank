@@ -27,10 +27,11 @@ function loadApp(seed = {}) {
   const document = stub();
   const ctx = {
     console, setTimeout, clearTimeout, URLSearchParams, localStorage, document,
-    location: { hash: '' }, addEventListener() {}, scrollTo() {}, matchMedia: () => ({ matches: false }),
+    location: { hash: '' }, addEventListener() {}, scrollTo() {}, getSelection: () => null, history: { replaceState() {} }, matchMedia: () => ({ matches: false }),
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'features.js'), 'utf8'), ctx, { filename: 'features.js' }); // defines MR, which app.js uses
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), ctx, { filename: 'app.js' });
   // Top-level const/let live in the script's lexical scope, so read them back with a second script.
   const app = vm.runInContext(`({ TIERS, SCORE, scoreTier, artistState, tierOf, setTier, baseTitle, songKey, albumKey,
