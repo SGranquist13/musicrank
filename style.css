@@ -340,3 +340,44 @@ body.on-artist .player{bottom:92px}
   .chips-float::-webkit-scrollbar{display:none}
   .tabs.dock{max-width:calc(100% - 20px)}
 }
+
+/* home panel: rises from the gallery when you scroll down */
+.more-hint{position:absolute;right:var(--pad);bottom:clamp(22px,4vh,40px);display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;font:500 13px/1 var(--font);color:var(--text);background:rgba(255,255,255,.12);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);box-shadow:0 0 0 1px rgba(255,255,255,.14);cursor:pointer;transition:background .25s,opacity .4s}
+.more-hint:hover{background:rgba(255,255,255,.2)}
+.more-hint svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;animation:nudge 1.8s ease-in-out infinite}
+@keyframes nudge{50%{transform:translateY(2px)}}
+.home-ui > *{transition:opacity .45s var(--ease),transform .45s var(--ease)}
+body.panel-open .home-ui > *{opacity:0;transform:translateY(-12px);pointer-events:none}
+body.panel-open .top .search{opacity:0;pointer-events:none}
+.top .search{transition:opacity .35s}
+.home-panel{--peek:0;position:fixed;inset:0;z-index:20;pointer-events:none;transform:translateY(calc(100% - var(--peek) * 22vh));transition:transform .6s var(--ease)}
+.home-panel.open{transform:none;pointer-events:auto}
+.home-panel::before{content:'';position:absolute;inset:0;background:linear-gradient(rgba(12,12,15,.55),rgba(12,12,15,.82) 40%);backdrop-filter:blur(30px) saturate(150%);-webkit-backdrop-filter:blur(30px) saturate(150%);border-radius:28px 28px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.14),0 -30px 80px rgba(0,0,0,.5);transition:border-radius .6s var(--ease)}
+.home-panel.open::before{border-radius:0}
+.hp-inner{position:relative;height:100%;overflow-y:auto;overscroll-behavior:contain;outline:none;padding:calc(var(--hh) + 20px) max(var(--pad),calc((100% - 980px) / 2)) 80px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+.hp-back{display:flex;align-items:center;gap:6px;margin:0 auto 22px;padding:6px 12px;border-radius:999px;font:500 13px/1 var(--font);color:var(--muted);transition:color .2s,background .2s}
+.hp-back:hover{color:var(--text);background:var(--fill)}
+.hp-back svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.hp-search{height:56px;max-width:640px;margin:0 auto;padding:0 22px;font-size:18px;background:rgba(255,255,255,.1)}
+.hp-search svg{width:20px;height:20px}
+.hp-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:640px;margin:16px auto 0}
+.hp-chips a{padding:7px 14px;border-radius:999px;font-size:14px;background:var(--fill);box-shadow:0 0 0 1px var(--sep);transition:background .2s}
+.hp-chips a:hover{background:var(--fill-2)}
+.hp-note{text-align:center;color:var(--faint);font-size:12px;margin:10px 0 0}
+.home-panel h2{font-size:22px;letter-spacing:-.02em;margin:44px 0 16px}
+.hp-empty{color:var(--muted);margin:0;padding:22px;border-radius:16px;background:var(--fill);text-align:center}
+.hp-row{display:flex;gap:18px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.hp-artist{flex:none;width:140px;min-width:0}
+.hp-artist figure{width:140px;height:140px;margin:0 0 10px;border-radius:50%;overflow:hidden;background:var(--fill);box-shadow:var(--shadow);transition:transform .4s var(--ease)}
+.hp-artist:hover figure{transform:scale(1.04)}
+.hp-artist img{width:100%;height:100%;object-fit:cover}
+.hp-artist .t{font-weight:600;font-size:14px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hp-artist .s{color:var(--muted);font-size:12px;text-align:center}
+.hp-tier{display:flex;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--sep)}
+.hp-tier .badge{min-width:34px;height:34px;font-size:16px;border-radius:9px}
+.hp-covers{display:flex;gap:10px;overflow-x:auto;flex:1;min-width:0;padding:2px;scrollbar-width:none}
+.hp-covers::-webkit-scrollbar{display:none}
+.hp-covers img{width:72px;height:72px;border-radius:8px;object-fit:cover;box-shadow:var(--shadow);transition:transform .3s var(--ease)}
+.hp-covers a:hover img{transform:translateY(-3px)}
+@media(max-width:600px){.hp-artist,.hp-artist figure{width:108px}.hp-artist figure{height:108px}.hp-search{height:50px;font-size:16px}.more-hint{bottom:92px}}
+.hp-search .suggest{background:rgba(30,30,34,.97);z-index:3}.hp-search{position:relative;z-index:3}

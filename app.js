@@ -414,16 +414,95 @@ function home() {
     <div class="home-title"><h1>${mine.length ? 'Your collection' : 'Start your collection'}</h1>
       <p>${mine.length ? `${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.` : 'Search an artist, grade their songs, and your albums land here.'}</p></div>
     ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
-  </section><section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
+  </section><button type="button" class="more-hint" aria-label="Open your home">Scroll for more<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></button>
+  ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
   const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
   view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });
   if (gradeFilter && !counts[gradeFilter]) gradeFilter = null;
   view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter));
   bgSet(mine.length ? shown() : ownCovers(), 'explore');
   if (!mine.length) galleryCovers().then(list => { if (list.length && location.hash.length < 3) bg?.set(list); });
+  wirePanel(location.hash === '#/home');
+}
+
+// ---------- home panel ----------
+// Scrolling down on the gallery builds up a pull; past a threshold the gallery blurs back and this panel
+// rises with search, recent artists and your rankings. Scrolling up from the panel's top returns.
+const SUGGESTED = ['MF DOOM', 'Post Malone', 'Jon Bellion', 'Justin Bieber', 'Kendrick Lamar', 'The Weeknd', 'J. Cole', 'Billie Eilish'];
+function recentArtists() {
+  return Object.entries(store).filter(([id, st]) => id !== '_prefs' && st?.name)
+    .map(([id, st]) => ({ id, name: st.name, art: st.art, seen: st.seen || 0, n: TIERS.reduce((t, k) => t + (st.tiers?.songs?.[k]?.length || 0), 0) }))
+    .sort((a, b) => b.seen - a.seen).slice(0, 12);
+}
+function homePanel(mine) {
+  const recent = recentArtists(), searches = prefs.recent || [];
+  const byTier = TIERS.map(t => [t, mine.filter(x => x.tier === t)]).filter(([, l]) => l.length);
+  return `<section class="home-panel" aria-label="Your home" aria-hidden="true">
+    <div class="hp-inner">
+      <button type="button" class="hp-back"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 7.5 3-3 3 3"/></svg>Back to gallery</button>
+      <form class="search hp-search" role="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+        <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
+        <ul class="suggest" role="listbox" hidden></ul>
+      </form>
+      <div class="hp-chips">${(searches.length ? searches : SUGGESTED).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
+      <p class="hp-note">${searches.length ? 'Recent searches' : 'Try one of these'}</p>
+
+      <h2>Recent artists</h2>
+      ${recent.length ? `<div class="hp-row">${recent.map(a => `<a class="hp-artist" href="#/artist/${a.id}">
+        <figure>${a.art ? `<img src="${esc(a.art)}" alt="" loading="lazy">` : ''}</figure>
+        <div class="t">${esc(a.name)}</div><div class="s">${a.n ? `${a.n} song${a.n === 1 ? '' : 's'} graded` : 'Not started'}</div></a>`).join('')}</div>`
+        : `<p class="hp-empty">Artists you open show up here so you can pick up where you left off.</p>`}
+
+      <h2>Your rankings</h2>
+      ${byTier.length ? byTier.map(([t, l]) => `<div class="hp-tier t-${t}"><span class="badge">${t}</span><div class="hp-covers">${l.map(x => `
+        <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
+        : `<p class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.</p>`}
+    </div>
+  </section>`;
+}
+let panelOff = null;
+function wirePanel(startOpen) {
+  panelOff?.();
+  const panel = view.querySelector('.home-panel'), inner = panel.firstElementChild, hint = view.querySelector('.more-hint');
+  const PULL = 700, BACK = 220;
+  let pull = 0, up = 0, open = false, idle;
+  const peek = f => panel.style.setProperty('--peek', f.toFixed(3));
+  const setOpen = (o, quiet) => {
+    open = o; pull = up = 0; peek(0);
+    panel.classList.toggle('open', o); panel.setAttribute('aria-hidden', String(!o));
+    document.body.classList.toggle('panel-open', o);
+    bgSet(null, o ? 'ambient' : 'explore');
+    if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
+    if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); }
+  };
+  const onWheel = e => {
+    if (document.querySelector('.g-focus')) return;
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    clearTimeout(idle);
+    if (!open) {
+      pull = Math.max(0, pull + dy); peek(Math.min(1, pull / PULL));
+      if (pull >= PULL) return setOpen(true);
+      idle = setTimeout(() => { pull = 0; peek(0); }, 450);
+    } else if (inner.scrollTop <= 0 && dy < 0) {
+      up -= dy; if (up >= BACK) setOpen(false);
+      idle = setTimeout(() => up = 0, 300);
+    } else up = 0;
+  };
+  const onKey = e => { if (e.key === 'Escape' && open && !document.activeElement?.closest('.suggest, .hp-search')) setOpen(false); };
+  addEventListener('wheel', onWheel, { passive: true });
+  addEventListener('keydown', onKey);
+  hint.onclick = () => setOpen(true);
+  panel.querySelector('.hp-back').onclick = () => setOpen(false);
+  const f = panel.querySelector('.hp-search');
+  attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
+  inner.tabIndex = -1;
+  panelOff = () => { removeEventListener('wheel', onWheel); removeEventListener('keydown', onKey); clearTimeout(idle); document.body.classList.remove('panel-open'); panelOff = null; };
+  if (startOpen) setOpen(true, true);
 }
 
 async function search(q) {
+  prefs.recent = [q, ...(prefs.recent || []).filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8); save();
   view.innerHTML = `<p class="muted">Searching…</p>`;
   const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 12 });
   if (!d.results.length) { view.innerHTML = `<p class="muted">No artists found for “${esc(q)}”.</p>`; return; }
@@ -463,7 +542,7 @@ async function artistPage(id, tab = 'albums', sub) {
   const main = scopeOf(st, disco);
   const unit = st.withSingles ? 'releases' : 'albums';
   const latest = main.at(-1);
-  st.name = artist.artistName; st.art = art(latest?.artworkUrl100, 300); save();
+  st.name = artist.artistName; st.art = art(latest?.artworkUrl100, 300); st.seen = Date.now(); save();
   const lists = await tracksFor(main);
   lists.flat().forEach(t => migrate(st, 'songs', t, t.trackId, songKey(t)));
   const ratings = main.map((a, i) => albumRating(st, a, lists[i]));
@@ -745,7 +824,7 @@ attachSuggest($('#searchForm'), $('#q'), $('#suggest'));
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
-  closeSheet(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
+  closeSheet(); panelOff?.(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   document.body.classList.toggle('on-artist', kind === 'artist');
   if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
