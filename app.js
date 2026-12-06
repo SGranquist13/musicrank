@@ -435,7 +435,7 @@ function home() {
     <div class="home-title"><h1>${mine.length ? 'Your collection' : 'Start your collection'}</h1>
       <p>${mine.length ? `${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.` : 'Search an artist, grade their songs, and your albums land here.'}</p></div>
     ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
-  </section><button type="button" class="more-hint" aria-label="Open your home">Scroll for more<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></button>
+  </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 7.5 3-3 3 3"/></svg>Your music</span></button>
   ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
   const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
   view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });
@@ -506,34 +506,27 @@ async function seedDemo() {
   prefs.demo = ids; save();
 }
 function clearDemo() { (prefs.demo || []).forEach(id => delete store[id]); delete prefs.demo; save(); }
-let panelOff = null, panelDismissed = false;
+let panelOff = null;
 function wirePanel(startOpen) {
   panelOff?.();
   const panel = view.querySelector('.home-panel'), inner = panel.querySelector('.hp-inner'), hint = view.querySelector('.more-hint');
-  const PULL = 700, BACK = 220;
-  let pull = 0, up = 0, open = false, idle;
-  const peek = f => panel.style.setProperty('--peek', f.toFixed(3));
+  const BACK = 220;
+  let up = 0, open = false, idle;
   const setOpen = (o, quiet) => {
-    open = o; pull = up = 0; peek(0);
+    open = o; up = 0;
     panel.classList.toggle('open', o); panel.setAttribute('aria-hidden', String(!o));
     document.body.classList.toggle('panel-open', o);
     bgSet(null, o ? 'ambient' : 'explore');
     if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
     // Once you close the sheet, scrolling goes back to the gallery for the rest of the visit.
-    if (!o && !quiet) panelDismissed = true;
-    hintText();
     if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); requestAnimationFrame(() => railPanel(false)); }
   };
+  // Scrolling never opens the sheet; it only closes it when you scroll up past its top.
   const onWheel = e => {
-    if (document.querySelector('.g-focus')) return;
-    if (!open && panelDismissed) return;
+    if (!open) return;
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
     clearTimeout(idle);
-    if (!open) {
-      pull = Math.max(0, pull + dy); peek(Math.min(1, pull / PULL));
-      if (pull >= PULL) return setOpen(true);
-      idle = setTimeout(() => { pull = 0; peek(0); }, 450);
-    } else if (inner.scrollTop <= 0 && dy < 0) {
+    if (inner.scrollTop <= 0 && dy < 0) {
       up -= dy; if (up >= BACK) setOpen(false);
       idle = setTimeout(() => up = 0, 300);
     } else up = 0;
@@ -541,9 +534,12 @@ function wirePanel(startOpen) {
   const onKey = e => { if (e.key === 'Escape' && open && !document.activeElement?.closest('.suggest, .hp-search')) setOpen(false); };
   addEventListener('wheel', onWheel, { passive: true });
   addEventListener('keydown', onKey);
-  hint.onclick = () => setOpen(true);
-  function hintText() { hint.firstChild.textContent = panelDismissed ? 'Your music' : 'Scroll for more'; }
-  hintText();
+  // The tab opens on a click or a short upward drag.
+  let tug = null;
+  hint.onpointerdown = e => { tug = e.clientY; hint.setPointerCapture(e.pointerId); };
+  hint.onpointermove = e => { if (tug != null && tug - e.clientY > 24) { tug = null; setOpen(true); } };
+  hint.onpointerup = () => { if (tug != null) setOpen(true); tug = null; };
+  hint.onpointercancel = () => { tug = null; };
   panel.querySelectorAll('.hp-grab, .hp-close').forEach(b => b.onclick = () => setOpen(false));
   const railPanel = moving => {
     const max = inner.scrollHeight - inner.clientHeight;
@@ -894,7 +890,7 @@ async function route() {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
     else if (kind === 'album') await albumPage(a, b);
-    else { if (kind !== 'home') panelDismissed = false; home(); }
+    else home();
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
   window.scrollTo(0, 0);
 }

@@ -357,12 +357,19 @@ body.on-artist .player{bottom:92px}
 .rail-thumb{position:absolute;left:2px;right:2px;border-radius:999px;background:linear-gradient(180deg,#fff,rgba(255,255,255,.82));box-shadow:0 0 12px rgba(255,255,255,.45),0 1px 2px rgba(0,0,0,.3);transition:top .12s linear}
 .rail:hover .rail-track,.rail.held .rail-track{width:16px;background:rgba(255,255,255,.26)}
 
-/* "scroll for more" capsule on the gallery */
-.more-hint{position:absolute;left:0;right:0;margin-inline:auto;width:fit-content;bottom:14px;display:flex;align-items:center;gap:7px;padding:9px 16px 9px 18px;border-radius:999px;font:600 13px/1 var(--font);color:#fff;background:rgba(255,255,255,.10);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);box-shadow:var(--glass-edge),0 10px 30px rgba(0,0,0,.4);cursor:pointer;transition:background .25s,transform .4s var(--spring)}
-.more-hint:hover{background:rgba(255,255,255,.18);transform:translateY(-2px)}
-.more-hint svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;animation:nudge 1.8s ease-in-out infinite}
-@keyframes nudge{50%{transform:translateY(2px)}}
-body.is-home .gfilter{bottom:64px}
+/* pull-up tab at the bottom of the gallery: the way into the sheet */
+.more-hint{position:absolute;left:0;right:0;bottom:0;margin-inline:auto;width:min(340px,calc(100% - 32px));height:58px;padding:0;border-radius:22px 22px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  color:#fff;background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.08));backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 1px 0 0 rgba(255,255,255,.12),inset -1px 0 0 rgba(255,255,255,.12),0 -10px 40px rgba(0,0,0,.45);
+  cursor:grab;touch-action:none;transform:translateY(6px);transition:transform .5s var(--spring),background .3s,height .5s var(--spring)}
+.more-hint:hover{transform:translateY(0);height:64px;background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.1))}
+.more-hint:active{cursor:grabbing}
+.mh-grab{display:block;width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.55);transition:width .4s var(--spring)}
+.more-hint:hover .mh-grab{width:52px}
+.more-hint span{display:flex;align-items:center;gap:6px;font:600 13px/1 var(--font);letter-spacing:-.005em;color:rgba(255,255,255,.9)}
+.more-hint svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;animation:lift 2.4s var(--spring) infinite}
+@keyframes lift{0%,60%,100%{transform:none}30%{transform:translateY(-3px)}}
+body.is-home .gfilter{bottom:76px}
 .home-ui,.more-hint{transition:opacity .45s var(--ease)}
 body.panel-open .home-ui,body.panel-open .more-hint{opacity:0;pointer-events:none}
 body.panel-open .home-ui *{pointer-events:none}
@@ -372,10 +379,10 @@ body.panel-open .top .search{opacity:0;pointer-events:none}
 body.panel-open .gallery.bg.ambient{filter:blur(3px) brightness(.72) saturate(1.35);transform:scale(1.03)}
 
 /* the sheet */
-.home-panel{--peek:0;position:fixed;z-index:20;left:max(10px,calc((100% - 1080px) / 2));right:max(10px,calc((100% - 1080px) / 2));top:calc(var(--hh) + 6px);bottom:0;border-radius:34px 34px 0 0;overflow:hidden;
+.home-panel{position:fixed;z-index:20;left:max(10px,calc((100% - 1080px) / 2));right:max(10px,calc((100% - 1080px) / 2));top:calc(var(--hh) + 6px);bottom:0;border-radius:34px 34px 0 0;overflow:hidden;
   background:var(--glass-fill),var(--glass-tint);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
   box-shadow:var(--glass-edge),0 -24px 80px rgba(0,0,0,.45);
-  pointer-events:none;transform:translateY(calc(100% + 40px - var(--peek) * 150px));transition:transform .7s var(--spring)}
+  pointer-events:none;transform:translateY(calc(100% + 40px));transition:transform .7s var(--spring)}
 .home-panel.open{transform:none;pointer-events:auto}
 .hp-grab{position:absolute;top:0;left:50%;transform:translateX(-50%);width:120px;height:26px;z-index:2;cursor:pointer}
 .hp-grab::after{content:'';position:absolute;left:50%;top:9px;width:38px;height:5px;margin-left:-19px;border-radius:3px;background:rgba(255,255,255,.38);transition:background .2s,width .3s var(--spring),margin .3s var(--spring)}
