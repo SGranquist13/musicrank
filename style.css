@@ -354,7 +354,13 @@ body.on-artist .player{bottom:92px}
 .rail.on{opacity:1;transform:translate(0,-50%);pointer-events:auto}
 .rail-track{position:relative;width:12px;height:100%;border-radius:999px;background:rgba(255,255,255,.18);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--glass-edge),0 8px 24px rgba(0,0,0,.35);cursor:pointer;transition:width .3s var(--spring),background .3s}
 .rail-track::before{content:'';position:absolute;inset:-12px -14px}
-.rail-thumb{position:absolute;left:2px;right:2px;border-radius:999px;background:linear-gradient(180deg,#fff,rgba(255,255,255,.82));box-shadow:0 0 12px rgba(255,255,255,.45),0 1px 2px rgba(0,0,0,.3);transition:top .12s linear}
+.rail-thumb{position:absolute;left:2px;right:2px;border-radius:999px;background:linear-gradient(180deg,#fff,rgba(255,255,255,.82));box-shadow:0 0 12px rgba(255,255,255,.45),0 1px 2px rgba(0,0,0,.3)}
+/* gallery mode: the track runs the full height and fades out at both ends, so it reads as endless */
+.rail.wrap{top:0;height:100%;transform:translate(8px,0)}
+.rail.wrap.on{transform:none}
+.rail.wrap .rail-track{overflow:hidden;border-radius:0;background:linear-gradient(180deg,transparent,rgba(255,255,255,.16) 18%,rgba(255,255,255,.16) 82%,transparent);box-shadow:none;
+  -webkit-mask-image:linear-gradient(180deg,transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(180deg,transparent,#000 16%,#000 84%,transparent)}
+.rail.wrap .rail-track::before{inset:0 -14px}
 .rail:hover .rail-track,.rail.held .rail-track{width:16px;background:rgba(255,255,255,.26)}
 
 /* pull-up tab at the bottom of the gallery: the way into the sheet */

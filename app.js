@@ -281,9 +281,11 @@ async function galleryCovers() {
 const rail = (() => {
   if (typeof document === 'undefined') return { show() {}, hide() {} };
   const el = document.createElement('div'); el.className = 'rail'; el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = '<div class="rail-track"><i class="rail-thumb"></i></div>';
+  // Two thumbs: in wrap mode the second trails one track-length behind, so the thumb slides off one end
+  // and back in at the other with no jump.
+  el.innerHTML = '<div class="rail-track"><i class="rail-thumb"></i><i class="rail-thumb"></i></div>';
   document.body.appendChild(el);
-  const track = el.firstChild, thumb = track.firstChild;
+  const track = el.firstChild, [thumb, twin] = track.children;
   let seek = null, held = false, live;
   const at = e => { const b = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)); };
   track.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); held = true; track.setPointerCapture(e.pointerId); el.classList.add('held'); seek?.(at(e)); });
@@ -291,11 +293,12 @@ const rail = (() => {
   const up = () => { held = false; el.classList.remove('held'); };
   track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
   return {
-    show(pos, size, onSeek, moving) {
-      seek = onSeek; el.classList.add('on');
-      size = Math.min(1, Math.max(.08, size));
-      thumb.style.height = (size * 100).toFixed(2) + '%';
-      thumb.style.top = (pos * (1 - size) * 100).toFixed(2) + '%';
+    show(pos, size, onSeek, moving, wrap) {
+      seek = onSeek; el.classList.add('on'); el.classList.toggle('wrap', !!wrap);
+      size = Math.min(wrap ? .5 : 1, Math.max(.08, size));
+      thumb.style.height = twin.style.height = (size * 100).toFixed(2) + '%';
+      if (wrap) { thumb.style.top = (pos * 100).toFixed(3) + '%'; twin.style.top = ((pos - 1) * 100).toFixed(3) + '%'; }
+      else { thumb.style.top = (pos * (1 - size) * 100).toFixed(2) + '%'; twin.style.top = '-200%'; }
       if (moving) { el.classList.add('live'); clearTimeout(live); live = setTimeout(() => el.classList.remove('live'), 900); }
     },
     hide() { el.classList.remove('on', 'live'); seek = null; },
@@ -350,7 +353,7 @@ function mountGallery(root, items, onPick) {
     }
     if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
       const span = GR * cell;
-      rail.show(mod(-oy, span) / span, H / span, f => { oy = -f * span; vx = vy = 0; }, !!drag || Math.abs(vy) > .4);
+      rail.show(mod(-oy, span) / span, H / span, f => { oy = -f * span + H / 2; vx = vy = 0; }, !!drag || Math.abs(vy) > .4, true);
     } else if (!document.body.classList.contains('panel-open')) rail.hide();
     if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
     requestAnimationFrame(frame);
