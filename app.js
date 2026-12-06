@@ -243,25 +243,132 @@ function wireSongRows(ul, tracks, st, after) {
 }
 
 // ---------- views ----------
+// ---------- infinite gallery ----------
+// A draggable, throwable, endlessly wrapping field of covers: arc tilt, cursor spotlight, click to focus.
+const SEEDS = ['radiohead', 'kendrick lamar', 'frank ocean', 'tame impala', 'daft punk', 'fleetwood mac', 'beyonce', 'the beatles', 'sza', 'tyler the creator', 'nirvana', 'bon iver'];
+const asItem = r => ({ name: r.collectionName, artist: r.artistName, artistId: r.artistId, id: r.collectionId, img: r.artworkUrl100, year: year(r.releaseDate) });
+function ownCovers() {
+  const out = [];
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith(CK + 'raw')).forEach(k => {
+      (JSON.parse(localStorage.getItem(k))?.d?.results || []).filter(r => r.wrapperType === 'collection' && r.artworkUrl100 && r.kind !== 'other').forEach(r => out.push(asItem(r)));
+    });
+  } catch {}
+  return out;
+}
+async function seedCovers() {
+  const parts = await Promise.all(SEEDS.map(async t => {
+    const hit = pget('seed:' + t, 7 * DAY); if (hit) return hit;
+    try { return pset('seed:' + t, (await itunes('search', { term: t, entity: 'album', limit: 10 })).results.map(trim)); } catch { return []; }
+  }));
+  return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
+}
+async function galleryCovers() {
+  const seen = new Set(), pick = list => list.filter(x => x.img && !seen.has(x.id) && seen.add(x.id));
+  const own = pick(ownCovers());
+  if (own.length >= 24) return own;
+  return [...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId);
+}
+function mountGallery(root, items, onPick) {
+  root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
+  const stage = root.firstChild, glow = root.lastChild;
+  let W, H, cell, cols, rows, slots = [], ox = Math.random() * 400, oy = Math.random() * 300, vx = 0, vy = 0, drag = null, moved = 0, mx = null, my = 0;
+  const mod = (n, m) => ((n % m) + m) % m;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function build() {
+    W = root.clientWidth; H = root.clientHeight;
+    cell = Math.max(150, Math.min(250, W / 5)) + 34;
+    cols = Math.ceil(W / cell) + 3; rows = Math.ceil(H / cell) + 3;
+    stage.innerHTML = ''; slots = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const el = document.createElement('button'); el.className = 'g-tile'; el.tabIndex = -1;
+      const img = new Image(); img.alt = ''; img.draggable = false; img.onload = () => el.classList.add('in');
+      el.appendChild(img); stage.appendChild(el); slots.push({ el, img, r, c, key: null });
+    }
+  }
+  function frame() {
+    if (!root.isConnected) return;
+    if (!drag) { ox += vx; oy += vy; vx *= .94; vy *= .94; if (!reduce && Math.abs(vx) + Math.abs(vy) < .08) ox -= .25; }
+    const spanX = cols * cell, spanY = rows * cell, R = Math.min(W, H) * .55;
+    for (const s of slots) {
+      const sx = mod(s.c * cell + ox, spanX) - cell * 1.5, sy = mod(s.r * cell + oy, spanY) - cell * 1.5;
+      const k = Math.round((sx + cell * 1.5 - ox) / cell), rr = Math.round((sy + cell * 1.5 - oy) / cell);
+      const x = sx + (mod(rr, 2) ? cell / 2 : 0), y = sy;
+      const key = k + ',' + rr;
+      if (s.key !== key) {
+        s.key = key; const it = items[mod(k * 3 + rr * 5 + ((k * rr) & 3), items.length)] || null; s.item = it;
+        s.sc = [.8, .9, 1][mod(k * 7 + rr * 3, 3)];
+        s.el.classList.remove('in');
+        if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
+        s.el.style.visibility = it ? '' : 'hidden';
+      }
+      const cx = x + cell / 2, cy = y + cell / 2, nx = (cx - W / 2) / (W / 2), ny = (cy - H / 2) / (H / 2);
+      const f = mx == null ? .7 : Math.max(0, 1 - Math.hypot(cx - mx, cy - my) / R);
+      const sz = (cell - 34) * s.sc;
+      s.el.style.width = s.el.style.height = sz + 'px';
+      s.el.style.opacity = (.25 + .75 * f).toFixed(3);
+      s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(-nx * 13).toFixed(2)}deg) rotateX(${(ny * 8).toFixed(2)}deg)`;
+    }
+    if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
+    requestAnimationFrame(frame);
+  }
+  root.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
+  root.addEventListener('pointermove', e => {
+    const b = root.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top;
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+    ox += dx; oy += dy; vx = dx; vy = dy; moved += Math.abs(dx) + Math.abs(dy);
+  });
+  const end = e => {
+    if (!drag) return; drag = null; root.classList.remove('grab');
+    if (moved < 6) { const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('.g-tile'); const s = slots.find(q => q.el === t); if (s?.item) onPick(s.item, t); }
+  };
+  root.addEventListener('pointerup', end); root.addEventListener('pointercancel', () => { drag = null; root.classList.remove('grab'); });
+  root.addEventListener('pointerleave', () => { if (!drag) mx = null; glow.style.background = 'none'; });
+  root.addEventListener('wheel', e => { e.preventDefault(); ox -= e.deltaX; oy -= e.deltaY; vx = vy = 0; }, { passive: false });
+  root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
+  new ResizeObserver(build).observe(root);
+  build(); frame();
+  return { set(list) { items = list; slots.forEach(s => s.key = null); } };
+}
+// Focus mode: the picked cover flies to the center, caption types out.
+function openFocus(it, from) {
+  document.querySelector('.g-focus')?.remove();
+  const o = document.createElement('div'); o.className = 'g-focus'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', it.name);
+  o.innerHTML = `<div class="gf-scrim"></div><figure><img src="${esc(art(it.img, 600))}" alt=""></figure>
+    <div class="gf-cap"><h3></h3><p>${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
+    <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button">Close</button></div></div>`;
+  document.body.appendChild(o);
+  const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
+  const esc_ = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc_);
+  o.querySelector('.gf-scrim').onclick = o.querySelector('button').onclick = close;
+  o.querySelectorAll('a').forEach(a => a.onclick = () => o.remove() || document.removeEventListener('keydown', esc_));
+  requestAnimationFrame(() => {
+    o.classList.add('on');
+    if (from && img.animate) { const a = from.getBoundingClientRect(), b = img.getBoundingClientRect();
+      img.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width})` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.32,.72,0,1)' }); }
+    let i = 0; const t = setInterval(() => { h3.textContent = it.name.slice(0, ++i); if (i >= it.name.length) clearInterval(t); }, 32);
+  });
+}
+
 function home() {
   const mine = Object.entries(store).filter(([k, s]) => k !== '_prefs' && s.name);
   const rated = s => Object.values(s.tiers?.songs || {}).reduce((n, a) => n + a.length, 0);
-  view.innerHTML = `<section class="hero-home">
-    <h1>Rank the music<br>you love.</h1>
-    <p class="lede">Listen on whatever you like, then grade every song S to F. Your album rankings build themselves.</p>
+  view.innerHTML = `<section class="gallery-hero"><div id="gallery" class="gallery" aria-label="Album gallery. Drag to explore."></div>
+    <div class="gh-top"><h1>Rank the music<br>you love.</h1><p class="lede">Drag to explore. Pick a record to open it.</p></div>
     <form class="hero-search" id="heroForm"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
     <input id="heroQ" type="search" placeholder="Search artists" autocomplete="off" required enterkeyhint="search"
       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="heroSuggest" aria-label="Search for an artist">
-    <ul id="heroSuggest" class="suggest" role="listbox" hidden></ul></form></section>
+    <ul id="heroSuggest" class="suggest up" role="listbox" hidden></ul></form></section>
     ${mine.length ? `<section class="shelf"><div class="shelf-head"><h2>Your artists</h2></div>
       <div class="artists">${mine.map(([id, s]) => `<a class="acard" href="#/artist/${id}"><figure><img src="${esc(s.art)}" alt=""></figure>
-        <div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></a>`).join('')}</div></section>`
-    : `<ol class="steps"><li><b>1</b><strong>Find an artist</strong><span>Search the full catalog.</span></li>
-      <li><b>2</b><strong>Listen anywhere</strong><span>Spotify, Apple Music, YouTube Music, or vinyl.</span></li>
-      <li><b>3</b><strong>Grade each song</strong><span>Tap S to F. Rankings and charts appear on their own.</span></li></ol>`}
+        <div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></a>`).join('')}</div></section>` : ''}
     <!-- Reserved: "Your playlists" shelf for a future Spotify connection renders into #playlists. -->
     <section id="playlists" class="shelf" hidden></section>`;
   attachSuggest($('#heroForm'), $('#heroQ'), $('#heroSuggest'));
+  const g = mountGallery($('#gallery'), [], openFocus);
+  galleryCovers().then(list => { if (list.length && $('#gallery')) g.set(list); });
 }
 
 async function search(q) {
@@ -330,18 +437,20 @@ async function artistPage(id, tab = 'albums', sub) {
   const el = $('#tab');
 
   if (tab === 'albums') {
-    const kind = sub || 'album';
+    const kind = sub === 'gallery' ? 'album' : (sub || 'album');
     const list = albums.filter(a => a.kind === kind).reverse(); // newest first
     const counts = Object.fromEntries(KINDS.map(([k]) => [k, albums.filter(a => a.kind === k).length]));
     el.innerHTML = `<div class="chips">${KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
-        `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('')}</div>
-      <div class="grid">${list.map(a => {
+        `<a class="chipf ${k === kind && sub !== 'gallery' ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('')}
+        <a class="chipf ${sub === 'gallery' ? 'on' : ''}" href="#/artist/${id}/albums/gallery">Gallery</a></div>
+      ${sub === 'gallery' ? '<div id="agal" class="gallery inline" aria-label="Discography gallery. Drag to explore."></div>' : `<div class="grid">${list.map(a => {
         const i = main.indexOf(a), r = i >= 0 ? ratings[i] : { final: tierOf(st, 'albums', albumKey(a)) };
         return `<a class="card" href="#/album/${id}/${a.collectionId}"><figure><img loading="lazy" src="${esc(art(a.artworkUrl100, 500))}" alt=""></figure>
           <div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div>
           <div class="s">${year(a.firstDate)} · ${a.trackCount} tracks${r.rated != null && r.rated < r.total && r.rated ? ` · ${r.rated}/${r.total} rated` : ''}</div></div>
           ${r.final ? `<span class="badge t-${r.final}">${r.final}</span>` : ''}</div></a>`;
-      }).join('') || '<p class="muted">Nothing here.</p>'}</div>`;
+      }).join('') || '<p class="muted">Nothing here.</p>'}</div>`}`;
+    if (sub === 'gallery') mountGallery($('#agal'), main.map(a => ({ name: a.collectionName, artist: a.artistName, artistId: id, id: a.collectionId, img: a.artworkUrl100, year: year(a.firstDate) })), openFocus);
   }
 
   if (tab === 'rank') {
