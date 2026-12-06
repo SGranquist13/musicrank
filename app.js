@@ -251,7 +251,7 @@ function ownCovers() {
   const out = [];
   try {
     Object.keys(localStorage).filter(k => k.startsWith(CK + 'raw')).forEach(k => {
-      (JSON.parse(localStorage.getItem(k))?.d?.results || []).filter(r => r.wrapperType === 'collection' && r.artworkUrl100 && r.kind !== 'other').forEach(r => out.push(asItem(r)));
+      (JSON.parse(localStorage.getItem(k))?.d?.results || []).filter(r => r.wrapperType === 'collection' && r.artworkUrl100 && kindOf(r) === 'album').forEach(r => out.push(asItem(r)));
     });
   } catch {}
   return out;
@@ -260,9 +260,10 @@ async function seedCovers() {
   // Keep only albums by the seed artist itself, so search noise from other artists stays out.
   const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const parts = await Promise.all(SEEDS.map(async t => {
-    let rs = pget('seed2:' + t, 7 * DAY);
-    if (!rs) try { rs = pset('seed2:' + t, (await itunes('search', { term: t, entity: 'album', limit: 40 })).results.map(trim)); } catch { rs = []; }
-    return rs.filter(r => norm(r.artistName).includes(norm(t)));
+    let rs = pget('seed3:' + t, 7 * DAY);
+    if (!rs) try { rs = pset('seed3:' + t, (await itunes('search', { term: t, entity: 'album', limit: 100 })).results.map(trim)); } catch { rs = []; }
+    // Full albums only: singles, EPs, remixes and live sets stay out of the gallery.
+    return rs.filter(r => norm(r.artistName).includes(norm(t)) && kindOf(r) === 'album');
   }));
   return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
 }
