@@ -43,3 +43,12 @@ Edit `config.js`: set `supabaseUrl`, `supabaseAnonKey` and `turnstileSiteKey`, t
 
 ## About the Cloudflare "checking your browser" page
 That full-site challenge needs the site to be served through Cloudflare, which needs a domain you own. `github.io` addresses can't be put behind it. If you later buy a domain (about $10 a year), point it at GitHub Pages through Cloudflare's free plan and turn on Bot Fight Mode. It isn't needed to protect accounts: Turnstile and Supabase rate limits cover that.
+
+## Public profiles and finding people (opt-in)
+`supabase/schema.sql` also creates the public profile tables and functions, so one run of the file covers sync and profiles. Re-running it is safe.
+- **Nothing is public by default.** A signed-in user opens **My profile**, picks a handle, and presses Publish. That copies a snapshot (album, grade, optional notes) into their `profiles` row. Make private and remove wipes the snapshot.
+- **Strangers cannot read tables.** `anon` has no access to `profiles`. People search, discovery and profile pages go through `public_profile`, `search_profiles` and `discover_profiles`, which return public rows only, cap results (20 / 24 per call, offset capped), and strip notes unless the owner ticked "include notes".
+- **Rate limits** live in the database (`rate_gate`, counted per caller IP per minute: 60 profile opens, 30 searches, 30 discovery pages, 5 reports). They sit on top of Supabase's own API limits and Turnstile on sign-in. Everything stays on the free plan; the counter table is pruned as it goes.
+- **Validation** is enforced in a trigger (only the exact snapshot shape, grades S to F, length caps, at most 1,500 albums, 10 seconds between publishes), not just in the page. Cover images are rebuilt from a compact Apple artwork path, so a profile can never make a visitor's browser load someone else's URL.
+- **Reports**: the Report button writes to `public.reports`. You read them in Supabase > Table editor. There is no moderation UI yet; to remove a profile, delete its row (or the user) in the dashboard.
+- With `config.js` empty the People and My profile links and routes stay hidden. Share-by-link (the URL-encoded one) always works without an account.

@@ -55,3 +55,9 @@ Needs Node 18+ and no install step. `test/load-app.js` runs `app.js` in a sandbo
 
 ## Accounts and sync (optional)
 Sign in with email or Google to keep ratings in sync across devices. Local-first: the app still works offline and signed out. Setup steps and the free-plan security notes are in [SUPABASE_SETUP.md](SUPABASE_SETUP.md); the database schema is `supabase/schema.sql`.
+
+### Notes, hiding, people
+- **Notes**: a private note on any album (album page). They are backed up, merged and synced with your ratings, and only published if you tick it.
+- **Hide album**: from the gallery focus view or an album page. A hidden album leaves the gallery, rankings, stats, compare, shared and published profiles; the artist page keeps a Hidden tab to bring it back.
+- **Taste match**: open a shared profile (link or account handle) and see how your grades line up on the albums you both rated.
+- **People** (needs accounts): publish a profile with a handle, search handles, browse new public collections. See SUPABASE_SETUP.md.

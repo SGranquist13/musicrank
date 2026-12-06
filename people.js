@@ -38,7 +38,7 @@ async function publicProfilePage(handle) {
   view.innerHTML = `<div class="panel profile"><a class="eyebrow" href="#/people">← People</a><h1>${esc(row.display_name || '@' + row.handle)}</h1>
     <p class="ap-sub">@${esc(row.handle)} · ${items.length} albums ranked${day ? ` · updated ${esc(day)}` : ''}</p>${row.bio ? `<p class="pf-bio">${esc(row.bio)}</p>` : ''}
     <div class="pf-detail" id="pfDetail" aria-live="polite"><span class="muted small">${items.some(x => x.note) ? 'Tap a cover to read their note.' : 'Tap a cover to see the album.'}</span></div>
-    ${by.map(([T, l]) => `<div class="hp-tier t-${T}"><span class="hp-glyph">${T}</span><div class="hp-covers">${l.map(x => `<div><button type="button" class="pf-cv ${x.note ? 'has-note' : ''}" data-i="${x.i}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(x.img ? art(x.img, 200) : '')}" alt="${esc(x.name)}" loading="lazy"></button></div>`).join('')}</div></div>`).join('')}
+    ${by.map(([T, l]) => `<div class="hp-tier t-${T}"><span class="hp-glyph">${T}</span><div class="hp-covers">${l.map(x => `<div><button type="button" class="pf-cv ${x.note ? 'has-note' : ''}" data-i="${x.i}" title="${esc(x.name)} · ${esc(x.artist)}">${x.img ? `<img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy">` : `<span class="pf-ph">${esc(x.name)}</span>`}</button></div>`).join('')}</div></div>`).join('')}
     ${tasteCard(items)}
     <p class="pf-foot"><a class="ap-primary" href="#/">Rank your own</a> <button type="button" class="hp-link" id="pfReport">Report this profile</button></p></div>`;
   const det = $('#pfDetail');
