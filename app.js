@@ -786,7 +786,7 @@ async function albumPage(artistId, cid) {
   const editionChips = new Set(editions.map(e => e.trackCount)).size > 1
     ? `<div class="chips">${[...new Map(editions.map(e => [e.trackCount, e])).values()].map((e, n) => `<a class="chipf ${e.trackCount === album.trackCount ? 'on' : ''}" href="#/album/${artistId}/${e.collectionId}">${edLabel(e, n)}</a>`).join('')}</div>` : '';
   bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierOf(st, 'albums', albumKey(a)))), 'ambient');
-  view.innerHTML = `<div class="panel">
+  view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art(album.artworkUrl100, 300))}')"></div><div class="panel">
     <div class="nav"><a href="#/artist/${artistId}">← ${esc(album.artistName)}</a>
       <span>${prev ? `<a href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
     <section class="bento album-bento">
@@ -810,11 +810,14 @@ async function albumPage(artistId, cid) {
 
   const renderVerdict = () => {
     const r = albumRating(st, album, tracks);
-    $('#verdict').innerHTML = `
-      <div class="eyebrow">${r.mine ? 'Your call' : 'Album rating · auto'}</div>
-      <div class="score ${r.final ? 't-' + r.final : ''}">${r.final || '–'}</div>
-      <div class="small muted">${r.mine ? `Songs average ${r.auto || '–'}. Tap your pick again to undo.` : r.auto ? `Average of ${r.rated} rated songs. Disagree? Pick one:` : 'Rate songs to get a rating.'}</div>
-      ${tierBtns(st, 'albums', ak)}`;
+    // Nothing to show until there is a grade: no giant empty dash, just a quiet prompt.
+    $('#verdict').classList.toggle('empty', !r.final);
+    $('#verdict').innerHTML = r.final ? `
+      <div class="eyebrow">${r.mine ? 'Your grade' : 'Album grade · from your songs'}</div>
+      <div class="score t-${r.final}">${r.final}</div>
+      <div class="small muted">${r.mine ? `Songs average ${r.auto || '–'}.` : `Average of ${r.rated} rated song${r.rated === 1 ? '' : 's'}.`}</div>
+      <details class="override"><summary>${r.mine ? 'Change grade' : 'Disagree? Set your own'}</summary>${tierBtns(st, 'albums', ak)}</details>`
+      : `<div class="small muted">Grade songs below and the album grade appears here.</div>`;
     const pct = r.total ? Math.round(r.rated / r.total * 100) : 0;
     $('#progress').innerHTML = `<div class="eyebrow">Rated</div>
       <div class="num">${r.rated}<span>/${r.total}</span></div>
