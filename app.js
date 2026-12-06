@@ -457,10 +457,32 @@ function homePanel(mine) {
       <h2>Your rankings</h2>
       ${byTier.length ? byTier.map(([t, l]) => `<div class="hp-tier t-${t}"><span class="badge">${t}</span><div class="hp-covers">${l.map(x => `
         <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
-        : `<p class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.</p>`}
+        : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
+            <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}
+      ${prefs.demo?.length ? `<p class="hp-note"><button type="button" class="hp-demo" data-demo="clear">Remove sample ratings</button></p>` : ''}
     </div>
   </section>`;
 }
+// Sample ratings: real catalog data for a few artists with made-up grades, so the home has something to show.
+// Each album gets a base grade and its songs land near it. Marked in prefs.demo so they can be removed.
+const DEMO = [['MF DOOM', ['S', 'A', 'B']], ['Post Malone', ['A', 'B', 'C']], ['Jon Bellion', ['S', 'A']], ['Justin Bieber', ['B', 'C', 'D']], ['Kendrick Lamar', ['S', 'S', 'A']]];
+async function seedDemo() {
+  const ids = [];
+  await Promise.all(DEMO.map(async ([name, grades], n) => {
+    const hit = (await itunes('search', { term: name, entity: 'musicArtist', limit: 1 })).results[0]; if (!hit) return;
+    const id = String(hit.artistId), d = await getDiscography(id), st = artistState(id);
+    const albums = d.main.slice().sort((a, b) => b.releaseDate.localeCompare(a.releaseDate)).slice(0, grades.length);
+    const lists = await tracksFor(albums);
+    albums.forEach((a, i) => lists[i].forEach((t, j) => {
+      const b = TIERS.indexOf(grades[i]), jit = [0, 0, 1, -1, 0, 1, 0, 2][(j * 5 + i * 3 + n) % 8];
+      setTier(st, 'songs', songKey(t), TIERS[Math.max(0, Math.min(5, b + jit))]);
+    }));
+    st.name = d.artist?.artistName || name; st.art = art(albums[0]?.artworkUrl100, 300); st.seen = Date.now() - n * 6e4;
+    ids.push(id);
+  }));
+  prefs.demo = ids; save();
+}
+function clearDemo() { (prefs.demo || []).forEach(id => delete store[id]); delete prefs.demo; save(); }
 let panelOff = null;
 function wirePanel(startOpen) {
   panelOff?.();
@@ -496,6 +518,11 @@ function wirePanel(startOpen) {
   panel.querySelector('.hp-back').onclick = () => setOpen(false);
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
+  panel.querySelectorAll('[data-demo]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = b.dataset.demo === 'load' ? 'Loading…' : 'Removing…';
+    try { b.dataset.demo === 'load' ? await seedDemo() : clearDemo(); } catch (e) { console.error(e); }
+    home();
+  });
   inner.tabIndex = -1;
   panelOff = () => { removeEventListener('wheel', onWheel); removeEventListener('keydown', onKey); clearTimeout(idle); document.body.classList.remove('panel-open'); panelOff = null; };
   if (startOpen) setOpen(true, true);

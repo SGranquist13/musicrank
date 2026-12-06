@@ -381,3 +381,6 @@ body.panel-open .top .search{opacity:0;pointer-events:none}
 .hp-covers a:hover img{transform:translateY(-3px)}
 @media(max-width:600px){.hp-artist,.hp-artist figure{width:108px}.hp-artist figure{height:108px}.hp-search{height:50px;font-size:16px}.more-hint{bottom:92px}}
 .hp-search .suggest{background:rgba(30,30,34,.97);z-index:3}.hp-search{position:relative;z-index:3}
+.hp-demo{display:block;margin:14px auto 0;padding:8px 16px;border-radius:999px;font:600 13px/1 var(--font);color:var(--text);background:rgba(255,255,255,.12);box-shadow:0 0 0 1px rgba(255,255,255,.14);transition:background .2s}
+.hp-demo:hover{background:rgba(255,255,255,.2)}.hp-demo:disabled{opacity:.6}
+p.hp-note .hp-demo{display:inline-block;margin:24px 0 0;color:var(--muted);background:none;box-shadow:none;font-weight:500}
