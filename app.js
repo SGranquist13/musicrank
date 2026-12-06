@@ -28,13 +28,13 @@ function artistState(id) {
 const tierOf = (st, kind, id) => TIERS.find(t => st.tiers[kind][t].includes(String(id))) || null;
 function setTier(st, kind, id, tier) {
   id = String(id);
+  const prev = tierOf(st, kind, id);
   TIERS.forEach(t => { const a = st.tiers[kind][t]; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); });
   if (tier) st.tiers[kind][tier].push(id);
   save();
+  onGrade?.(st, kind, id, prev, tier);
 }
-const baseTitle = n => n.toLowerCase()
-  .replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/ - (single|ep)$/, '')
-  .replace(/&/g, 'and').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+const baseTitle = MR.baseTitle;
 const songKey = t => 's:' + t.trackName.toLowerCase()
   .replace(/\s*[\(\[](feat|with|ft)\.?[^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*remaster.*$/, '')
   .replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
@@ -203,7 +203,7 @@ function play(track) {
     $('#pSub').textContent = `${track.artistName} — ${track.collectionName} (30s preview)`;
     $('#player').classList.remove('hidden');
   }
-  audio.play();
+  audio.play()?.catch(() => {});
 }
 audio.onplay = audio.onpause = () => {
   $('#pToggle').textContent = audio.paused ? '▶' : '❚❚';
@@ -448,7 +448,7 @@ function home() {
   const counts = Object.fromEntries(TIERS.map(t => [t, mine.filter(x => x.tier === t).length]));
   view.innerHTML = `<section class="overlay home-ui">
     ${mine.length ? `<div class="home-title"><h1>Your collection</h1>
-      <p>${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.</p></div>` : `<div class="hero">
+      <p>${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.</p>${prefs.last ? `<a class="ap-primary" style="margin-top:14px" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume">Resume · ${esc(prefs.last.name)}</a>` : ''}</div>` : `<div class="hero">
       <span class="hero-kick">MusicRank</span>
       <h1>Rank every song.<br><em>Own every album.</em></h1>
       <p>Grade an artist's songs from S to F and watch their albums sort themselves.</p>
@@ -504,6 +504,8 @@ function homePanel(mine) {
         <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
         : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
             <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}</section>
+      ${prefs.last ? `<a class="hp-resume" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume"><span>Resume</span><b>${esc(prefs.last.name)}</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a>` : ''}
+      <div class="hp-tools"><a href="#/stats">Stats</a><a href="#/compare">Compare artists</a><button type="button" data-tool="share">Share profile</button><button type="button" data-tool="export">Export backup</button><button type="button" data-tool="import">Import backup</button><input type="file" accept="application/json,.json" data-tool="importfile" hidden></div>
       <p class="hp-foot"><label class="switch"><input type="checkbox" data-calm ${(prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'checked' : ''}><span></span>Reduce motion</label></p>
       ${prefs.demo?.length ? `<p class="hp-foot"><button type="button" class="hp-link" data-demo="clear">Remove sample ratings</button></p>` : ''}
     </div>
@@ -571,6 +573,7 @@ function wirePanel(startOpen) {
   };
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
   panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); document.body.classList.toggle('calm', e.target.checked); };
+  wireTools(panel);
   const hs = view.querySelector('.hero-search'); if (hs) attachSuggest(hs, hs.querySelector('input'), hs.querySelector('.suggest'));
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
@@ -714,7 +717,7 @@ async function artistPage(id, tab = 'albums', sub) {
     const ranked = rankAlbums(st, main, lists);
     snapshot(st, ranked);
     const unrated = main.filter(a => !ranked.some(r => r.a === a));
-    el.innerHTML = `<div class="tools"><button id="share">Copy ranking as text</button></div>
+    el.innerHTML = `<div class="tools"><button id="share">Copy ranking as text</button> <button id="img">Save as image</button></div>
       <p class="muted">Ranked automatically from your song ratings. Open an album to override its rating.</p>
       ${ranked.length ? `<div class="tile"><ol class="rlist">${ranked.map((r, i) => `<li>
         <span class="rk">${i + 1}</span><img src="${esc(art(r.a.artworkUrl100, 100))}" alt="">
@@ -723,6 +726,7 @@ async function artistPage(id, tab = 'albums', sub) {
         <span class="badge2 t-${r.final}">${r.final}</span></li>`).join('')}</ol></div>` : '<p class="muted">Rate some songs to see your ranking.</p>'}
       ${unrated.length ? `<h2>Not rated yet</h2><div class="grid small-grid">${unrated.map(a => `<a class="card" href="#/album/${id}/${a.collectionId}"><figure>
         <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div class="t">${esc(a.collectionName)}</div></div></a>`).join('')}</div>` : ''}`;
+    $('#img').onclick = () => tierImage(`${artist.artistName}: album ranking`, `${ranked.length} albums ranked`, TIERS.map(T => ({ tier: T, items: ranked.filter(r => r.final === T).map(r => ({ label: r.a.collectionName, img: r.a.artworkUrl100 })) })).filter(r => r.items.length), `${artist.artistName}-albums.png`);
     $('#share').onclick = () => copyText(`My ${artist.artistName} album ranking\n` + ranked.map((r, i) => `${i + 1}. ${r.a.collectionName} (${r.final})`).join('\n'));
   }
 
@@ -731,11 +735,12 @@ async function artistPage(id, tab = 'albums', sub) {
     main.forEach((a, i) => lists[i].forEach(t => { const k = songKey(t); if (!albumOf.has(k)) { albumOf.set(k, a); songs.push(t); } }));
     const rated = songs.filter(t => tierOf(st, 'songs', songKey(t)));
     const byTier = TIERS.map(T => [T, rated.filter(t => tierOf(st, 'songs', songKey(t)) === T)]).filter(([, xs]) => xs.length);
-    el.innerHTML = `<div class="tools"><button id="share">Copy as tier list</button></div>
+    el.innerHTML = `<div class="tools"><button id="share">Copy as tier list</button> <button id="img">Save as image</button></div>
       <p class="muted">${rated.length} of ${songs.length} songs rated, grouped by tier. Tap a song to change its rating.</p>
       ${byTier.map(([T, xs]) => `<div class="tile tier-tile"><div class="tile-head"><h2 class="tierhead"><span class="badge2 t-${T}">${T}</span></h2><span class="eyebrow">${xs.length} songs</span></div>
         <ul class="list">${xs.map(t => songRow(t, st, '', albumOf.get(songKey(t)).collectionName)).join('')}</ul></div>`).join('') || '<p class="muted">No songs rated yet.</p>'}`;
     el.querySelectorAll('.list').forEach(ul => wireSongRows(ul, songs, st));
+    $('#img').onclick = () => tierImage(`${artist.artistName}: song ranking`, `${rated.length} songs graded`, byTier.map(([T, xs]) => ({ tier: T, items: xs.map(t => ({ label: t.trackName })) })), `${artist.artistName}-songs.png`);
     $('#share').onclick = () => copyText(`My ${artist.artistName} songs\n` + byTier.map(([T, xs]) => `${T}: ${xs.map(t => t.trackName).join(', ')}`).join('\n'));
   }
 
@@ -794,7 +799,7 @@ function wireArc(el) {
   box.addEventListener('click', e => { const h = e.target.closest('.hit'); if (h) location.hash = h.dataset.href; });
 }
 
-async function albumPage(artistId, cid) {
+async function albumPage(artistId, cid, resume) {
   view.innerHTML = `<p class="muted">Loading album…</p>`;
   const [disco, tracks] = await Promise.all([getDiscography(artistId), getTracks(cid)]);
   const { albums } = disco;
@@ -818,7 +823,7 @@ async function albumPage(artistId, cid) {
   bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierOf(st, 'albums', albumKey(a)))), 'ambient');
   view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art(album.artworkUrl100, 300))}')"></div><div class="panel">
     <div class="nav"><a href="#/artist/${artistId}">← ${esc(album.artistName)}</a>
-      <span>${prev ? `<a href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
+      <span>${prev ? `<a data-nav="prev" href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a data-nav="next" href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
     <section class="bento album-bento">
       <div class="tile b-cover"><img src="${esc(art(album.artworkUrl100, 600))}" alt=""></div>
       <div class="tile b-title">
@@ -832,7 +837,7 @@ async function albumPage(artistId, cid) {
       <div class="tile b-listen"><div class="eyebrow">Listen on</div>${listenLinks(album.artistName, album.collectionName, album.collectionViewUrl).replace('<span class="muted">Listen on</span>', '')}</div>
     </section>
     <div class="album-rest">
-      <div class="tile b-tracks"><div class="tile-head"><h2>Tracks</h2><span class="eyebrow">Tap to rate</span></div>
+      <div class="tile b-tracks"><div class="tile-head"><h2>Tracks</h2><span class="tile-tools"><button type="button" class="pill" data-act="qr">Quick rate</button><button type="button" class="pill" data-act="h2h">Head to head</button></span></div>
         <ul class="list">${tracks.map((t, n) => songRow(t, st, String(n + 1).padStart(2, '0'))).join('')}</ul></div>
       ${next ? `<a class="tile b-next" href="#/album/${artistId}/${next.collectionId}"><span class="eyebrow">Next album</span><b>${esc(next.collectionName)}</b><span class="arrow">→</span></a>`
         : `<a class="tile b-next" href="#/artist/${artistId}/rank"><span class="eyebrow">That's the latest</span><b>See your ranking</b><span class="arrow">→</span></a>`}
@@ -854,7 +859,15 @@ async function albumPage(artistId, cid) {
       <div class="bar"><div style="width:${pct}%"></div></div>`;
   };
   renderVerdict();
-  wireSongRows($('.list'), tracks, st, renderVerdict);
+  const afterGrade = () => { prefs.last = { artistId, cid: album.collectionId, name: album.collectionName }; save(); renderVerdict(); };
+  const refresh = () => albumPage(artistId, cid);
+  wireSongRows($('.list'), tracks, st, afterGrade);
+  view.querySelector('[data-act=qr]').onclick = () => quickRate({ tracks, st, artistId, album, onDone: refresh });
+  view.querySelector('[data-act=h2h]').onclick = () => headToHead({ tracks, st, artistId, album, onDone: refresh });
+  if (resume === 'resume') {
+    const row = [...view.querySelectorAll('.list .row')].find(r => !r.querySelector('.tbadge[class*="t-"]'));
+    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); }
+  }
   wireTierBtns($('#verdict'), st, renderVerdict);
 }
 
@@ -980,15 +993,18 @@ async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
   document.body.classList.toggle('calm', prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches);
   closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
-  document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
+  document.body.classList.toggle('is-home', !['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
   document.body.classList.toggle('on-artist', kind === 'artist');
-  document.body.classList.toggle('on-search', kind === 'search' || kind === 'artist' || kind === 'album');
-  if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
+  document.body.classList.toggle('on-search', ['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
+  if (!['artist', 'search', 'album', 'stats', 'compare', 'u'].includes(kind)) document.body.classList.add('explore');
   const render = async () => {
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
-    else if (kind === 'album') await albumPage(a, b);
+    else if (kind === 'album') await albumPage(a, b, c);
+    else if (kind === 'stats') statsPage();
+    else if (kind === 'compare') comparePage(a, b);
+    else if (kind === 'u') await profilePage(a);
     else home();
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
   };
