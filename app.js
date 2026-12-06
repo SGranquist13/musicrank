@@ -564,21 +564,41 @@ function wirePanel(startOpen) {
 
 async function search(q) {
   prefs.recent = [q, ...(prefs.recent || []).filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8); save();
-  view.innerHTML = `<p class="muted">Searching…</p>`;
-  const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 12 });
-  if (!d.results.length) { view.innerHTML = `<p class="muted">No artists found for “${esc(q)}”.</p>`; return; }
   bgSet(null, 'ambient');
-  view.innerHTML = `<div class="panel"><h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map(a => `
-    <a class="card" href="#/artist/${a.artistId}"><figure><img data-artist="${a.artistId}" alt=""></figure>
-    <div class="cap"><div><div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></div></div></a>`).join('')}</div></div>`;
-  // One batched lookup for every artist's latest cover, filled in after the names render.
-  const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
-  // Results come as artist, album, artist, album…; an album's own artistId can differ (collabs), so go by order.
-  let who;
-  r.results.forEach(x => {
-    if (x.wrapperType === 'artist') who = x.artistId;
-    else view.querySelectorAll(`img[data-artist="${who}"]`).forEach(img => { if (!img.src) img.src = art(x.artworkUrl100, 300); });
-  });
+  view.innerHTML = `<section class="sr" aria-busy="true"><p class="sr-eyebrow">Results for “${esc(q)}”</p>
+    <div class="sr-top sk"><i class="sr-art"></i><div><i class="sk-line w40"></i><i class="sk-line w70 big"></i><i class="sk-line w30"></i></div></div></section>`;
+  const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 15 });
+  // One batched lookup for every artist's latest cover. Results come as artist, album, artist, album…;
+  // an album's own artistId can differ (collabs), so go by order. Artists with no albums are dropped:
+  // there is nothing to rank, and they are usually lookalike accounts.
+  const cover = {};
+  if (d.results.length) {
+    const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
+    let who; r.results.forEach(x => { if (x.wrapperType === 'artist') who = x.artistId; else if (who && !cover[who] && x.artworkUrl100) cover[who] = art(x.artworkUrl100, 400); });
+  }
+  const norm = x => (x || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+  const want = norm(q);
+  const list = d.results.filter(a => cover[a.artistId]);
+  // Best match: an exact name match wins, otherwise the catalog's own first pick.
+  const top = list.find(a => norm(a.artistName) === want) || list[0];
+  const rest = list.filter(a => a !== top).slice(0, 8);
+  if (!top) {
+    view.innerHTML = `<section class="sr"><p class="sr-eyebrow">Results for “${esc(q)}”</p><p class="sr-none">No artists found. Check the spelling or try a shorter name.</p></section>`;
+    return;
+  }
+  const st = store[top.artistId], graded = st?.tiers ? TIERS.reduce((n, t) => n + (st.tiers.songs?.[t]?.length || 0), 0) : 0;
+  view.innerHTML = `<section class="sr"><p class="sr-eyebrow">Results for “${esc(q)}”</p>
+    <a class="sr-top" href="#/artist/${top.artistId}">
+      <img class="sr-art" src="${esc(cover[top.artistId])}" alt="">
+      <div><span class="sr-kicker">Top result</span><h1>${esc(top.artistName)}</h1>
+        <p>${esc(top.primaryGenreName || 'Artist')}${graded ? ` · ${graded} song${graded === 1 ? '' : 's'} graded` : ''}</p>
+        <span class="sr-go">${graded ? 'Keep ranking' : 'Start ranking'}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></span></div>
+    </a>
+    ${rest.length ? `<h2>Other artists</h2><ul class="sr-list">${rest.map(a => `<li><a href="#/artist/${a.artistId}">
+      <img src="${esc(art(cover[a.artistId], 120))}" alt="" loading="lazy">
+      <div><b>${esc(a.artistName)}</b><span>${esc(a.primaryGenreName || 'Artist')}</span></div>
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a></li>`).join('')}</ul>` : ''}
+  </section>`;
 }
 
 const toggles = st => `<div class="toggles">
@@ -885,7 +905,7 @@ attachSuggest($('#searchForm'), $('#q'), $('#suggest'));
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
-  closeSheet(); panelOff?.(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
+  closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   document.body.classList.toggle('on-artist', kind === 'artist');
   if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
