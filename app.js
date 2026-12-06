@@ -271,12 +271,18 @@ async function galleryCovers() {
   const base = x => x.artistId + ':' + (x.name || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s*-\s*(single|ep)$/, '').trim();
   const seen = new Set(), pick = list => list.filter(x => x.img && !seen.has(base(x)) && seen.add(base(x)));
   const own = pick(ownCovers());
-  if (own.length >= 24) return own;
-  return [...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId);
+  const mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  if (own.length >= 24) return mix(own);
+  return mix([...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId));
 }
 function mountGallery(root, items, onPick) {
-  root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
-  const stage = root.firstChild, glow = root.lastChild;
+  root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div><div class="g-bar" aria-hidden="true"><i></i></div>';
+  const stage = root.children[0], glow = root.children[1], bar = root.children[2], thumb = bar.firstChild;
+  // The field repeats the whole collection as a G x GR block, so every album shows once per block
+  // and the side bar can say where in the collection you are.
+  let G = 1, GR = 1;
+  const layout = () => { G = Math.max(1, Math.ceil(Math.sqrt(items.length))); GR = Math.max(1, Math.ceil(items.length / G)); };
+  layout();
   let explore = true, W, H, cell, cols, rows, slots = [], ox = Math.random() * 400, oy = Math.random() * 300, vx = 0, vy = 0, drag = null, moved = 0, mx = null, my = 0;
   const mod = (n, m) => ((n % m) + m) % m;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -294,7 +300,7 @@ function mountGallery(root, items, onPick) {
   }
   function frame() {
     if (!root.isConnected) return;
-    if (!drag) { ox += vx; oy += vy; vx *= .94; vy *= .94; if (!reduce && Math.abs(vx) + Math.abs(vy) < .08) ox -= explore ? .25 : .12; }
+    if (!drag) { ox += vx; oy += vy; vx *= .9; vy *= .9; if (!reduce && Math.abs(vx) + Math.abs(vy) < .08) ox -= explore ? .25 : .12; }
     const spanX = cols * cell, spanY = rows * cell, R = Math.min(W, H) * .55;
     for (const s of slots) {
       const sx = mod(s.c * cell + ox, spanX) - cell * 1.5, sy = mod(s.r * cell + oy, spanY) - cell * 1.5;
@@ -302,7 +308,7 @@ function mountGallery(root, items, onPick) {
       const x = sx + (mod(rr, 2) ? cell / 2 : 0), y = sy;
       const key = k + ',' + rr;
       if (s.key !== key) {
-        s.key = key; const it = items[((Math.imul(k, 73856093) ^ Math.imul(rr, 19349663)) >>> 0) % items.length] || null; s.item = it;
+        s.key = key; const it = items[(mod(k, G) + mod(rr, GR) * G) % items.length] || null; s.item = it;
         s.sc = [.8, .9, 1][mod(k * 7 + rr * 3, 3)];
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
@@ -316,9 +322,18 @@ function mountGallery(root, items, onPick) {
       s.el.style.opacity = (.25 + .75 * f).toFixed(3);
       s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(-nx * 13).toFixed(2)}deg) rotateX(${(ny * 8).toFixed(2)}deg)`;
     }
+    const span = GR * cell, f = Math.min(1, H / span);
+    thumb.style.height = (f * 100).toFixed(2) + '%';
+    thumb.style.top = (mod(-oy, span) / span * (1 - f) * 100).toFixed(2) + '%';
+    bar.classList.toggle('live', !!drag || Math.abs(vy) > .5);
     if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
     requestAnimationFrame(frame);
   }
+  // Drag or click the side bar to jump through the collection.
+  const seek = e => { const b = bar.getBoundingClientRect(); oy = -((e.clientY - b.top) / b.height) * GR * cell + H / 2; vx = vy = 0; };
+  bar.addEventListener('pointerdown', e => { e.stopPropagation(); bar.setPointerCapture(e.pointerId); bar.classList.add('held'); seek(e); });
+  bar.addEventListener('pointermove', e => { if (bar.hasPointerCapture(e.pointerId)) seek(e); });
+  bar.addEventListener('pointerup', () => bar.classList.remove('held'));
   root.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
   root.addEventListener('pointermove', e => {
     const b = root.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top;
@@ -332,11 +347,16 @@ function mountGallery(root, items, onPick) {
   };
   root.addEventListener('pointerup', end); root.addEventListener('pointercancel', () => { drag = null; root.classList.remove('grab'); });
   root.addEventListener('pointerleave', () => { if (!drag) mx = null; glow.style.background = 'none'; });
-  root.addEventListener('wheel', e => { if (!explore) return; e.preventDefault(); ox -= e.deltaX; oy -= e.deltaY; vx = vy = 0; }, { passive: false });
+  // Wheel feeds momentum instead of jumping, so notched mouse wheels glide like a trackpad.
+  root.addEventListener('wheel', e => {
+    if (!explore) return; e.preventDefault();
+    const u = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1, c = v => Math.max(-40, Math.min(40, v));
+    vx = c(vx - e.deltaX * u * .1); vy = c(vy - e.deltaY * u * .1);
+  }, { passive: false });
   root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
   new ResizeObserver(build).observe(root);
   build(); frame();
-  return { set(list) { items = list; slots.forEach(s => s.key = null); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
+  return { set(list) { items = list; layout(); slots.forEach(s => s.key = null); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
 }
 // Focus mode: the picked cover flies to the center, caption types out.
 function openFocus(it, from) {
