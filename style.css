@@ -595,3 +595,8 @@ body.calm .hero h1 em{background-position:0 0}
   .hero-chips a:nth-child(n+4){display:none}
   .hero h1{font-size:clamp(36px,11vw,52px)}
 }
+/* page transitions */
+::view-transition-old(root),::view-transition-new(root){animation-duration:.38s;animation-timing-function:var(--ease)}
+::view-transition-group(cover){animation-duration:.6s;animation-timing-function:cubic-bezier(.32,.72,0,1);z-index:100}
+::view-transition-old(cover),::view-transition-new(cover){height:100%;object-fit:cover;overflow:clip;border-radius:14px}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}

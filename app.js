@@ -982,14 +982,31 @@ async function route() {
   document.body.classList.toggle('on-artist', kind === 'artist');
   document.body.classList.toggle('on-search', kind === 'search' || kind === 'artist' || kind === 'album');
   if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
+  const render = async () => {
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
     else if (kind === 'album') await albumPage(a, b);
     else home();
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
+  };
+  // Shared-element morph: the clicked cover flies into the next page's hero. Falls back to a plain swap
+  // when View Transitions are unavailable or motion is reduced; capped so a slow network never freezes the screen.
+  const calmNow = prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (document.startViewTransition && !calmNow) {
+    const tag = () => { const h = document.querySelector('.b-cover img, .ap-art, .sr-top .sr-art'); if (h) h.style.viewTransitionName = 'cover'; };
+    const t = document.startViewTransition(async () => { await Promise.race([render().then(tag), new Promise(r => setTimeout(r, 1000))]); });
+    try { await t.finished; } catch {}
+    document.querySelectorAll('[style*="view-transition-name"]').forEach(x => x.style.viewTransitionName = '');
+  } else await render();
   window.scrollTo(0, 0);
 }
+document.addEventListener('click', e => {
+  const img = e.target.closest('.card, .sr-albums a, .hp-covers a, .sr-top')?.querySelector('img');
+  if (!img) return;
+  document.querySelectorAll('[style*="view-transition-name"]').forEach(x => x.style.viewTransitionName = '');
+  img.style.viewTransitionName = 'cover';
+}, true);
 $('#home').onclick = e => { e.preventDefault(); location.hash = ''; };
 addEventListener('hashchange', route);
 route();
