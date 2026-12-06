@@ -4,24 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MusicRank</title>
-<meta name="theme-color" content="#0a0a0a">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Listen through an artist's entire discography and rank every album and song.">
 <link rel="preconnect" href="https://itunes.apple.com">
 <link rel="preconnect" href="https://is1-ssl.mzstatic.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header class="top">
-  <a href="#" class="logo" id="home"><b></b>MusicRank</a>
+  <a href="#" class="logo" id="home"><span class="mark"></span>MusicRank</a>
   <form id="searchForm" class="search">
-    <input id="q" type="search" placeholder="Search an artist" autocomplete="off" required
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+    <input id="q" type="search" placeholder="Search artists" autocomplete="off" required
       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
-    <button aria-label="Search">→</button>
+    
     <ul id="suggest" class="suggest" role="listbox" hidden></ul>
   </form>
+  <div id="account" class="acct"><!-- reserved: Spotify sign-in --></div>
 </header>
 
 <main id="view"></main>
@@ -44,6 +46,6 @@
 </div>
 
 <footer class="foot">Data &amp; 30-second previews via the iTunes Search API. Rankings are saved in your browser.</footer>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

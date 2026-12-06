@@ -243,33 +243,26 @@ function wireSongRows(ul, tracks, st, after) {
 }
 
 // ---------- views ----------
-const HUES = ['#d7ff3a', '#ff6a2b', '#6f8bff', '#ff62ab', '#3dffb5', '#b79bff', '#ffd400'];
-const hueFor = id => HUES[[...String(id)].reduce((n, c) => n + c.charCodeAt(0), 0) % HUES.length];
 function home() {
   const mine = Object.entries(store).filter(([k, s]) => k !== '_prefs' && s.name);
   const rated = s => Object.values(s.tiers?.songs || {}).reduce((n, a) => n + a.length, 0);
-  const line = (t, i) => `<span class="ln"><i style="--d:${i * 90}ms">${t}</i></span>`;
   view.innerHTML = `<section class="hero-home">
-    <h1 class="mega" aria-label="Rate every song.">${line('Rate', 0)}${line('every', 1)}${line('song.', 2)}</h1>
-    <div class="hero-side"><p class="lede">Play any artist's catalog wherever you like. Grade each track S to F here. The album rankings write themselves.</p>
-    <form class="hero-search" id="heroForm"><input id="heroQ" type="search" placeholder="Search an artist" autocomplete="off" required
+    <h1>Rank the music<br>you love.</h1>
+    <p class="lede">Listen on whatever you like, then grade every song S to F. Your album rankings build themselves.</p>
+    <form class="hero-search" id="heroForm"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+    <input id="heroQ" type="search" placeholder="Search artists" autocomplete="off" required enterkeyhint="search"
       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="heroSuggest" aria-label="Search for an artist">
-    <button aria-label="Search">Go <span aria-hidden="true">→</span></button><ul id="heroSuggest" class="suggest" role="listbox" hidden></ul></form></div></section>
-    <div class="ticker" aria-hidden="true"><div class="track">${Array(4).fill(TIERS.map(t => `<b class="t-${t}">${t}</b><u>/</u>`).join('')).join('')}</div></div>
-    ${mine.length ? `<div class="sect-head"><h2>Your artists</h2><span class="mono">${String(mine.length).padStart(2, '0')}</span></div>
-      <nav class="index">${mine.map(([id, s], i) => `<a class="irow" href="#/artist/${id}" style="--h:${hueFor(id)}"><span class="mono">${String(i + 1).padStart(2, '0')}</span>
-        <span class="iname">${esc(s.name)}</span><span class="imeta">${rated(s)} song${rated(s) === 1 ? '' : 's'} graded</span><img class="ithumb" src="${esc(s.art)}" alt=""></a>`).join('')}</nav>`
-    : `<ol class="steps"><li><span class="mono">01</span><strong>Find an artist</strong><span>Search the full catalog.</span></li>
-      <li><span class="mono">02</span><strong>Listen anywhere</strong><span>Spotify, Apple Music, YouTube Music, or vinyl.</span></li>
-      <li><span class="mono">03</span><strong>Grade each song</strong><span>Tap S to F. Rankings and charts appear on their own.</span></li></ol>`}`;
+    <ul id="heroSuggest" class="suggest" role="listbox" hidden></ul></form></section>
+    ${mine.length ? `<section class="shelf"><div class="shelf-head"><h2>Your artists</h2></div>
+      <div class="artists">${mine.map(([id, s]) => `<a class="acard" href="#/artist/${id}"><figure><img src="${esc(s.art)}" alt=""></figure>
+        <div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></a>`).join('')}</div></section>`
+    : `<ol class="steps"><li><b>1</b><strong>Find an artist</strong><span>Search the full catalog.</span></li>
+      <li><b>2</b><strong>Listen anywhere</strong><span>Spotify, Apple Music, YouTube Music, or vinyl.</span></li>
+      <li><b>3</b><strong>Grade each song</strong><span>Tap S to F. Rankings and charts appear on their own.</span></li></ol>`}
+    <!-- Reserved: "Your playlists" shelf for a future Spotify connection renders into #playlists. -->
+    <section id="playlists" class="shelf" hidden></section>`;
   attachSuggest($('#heroForm'), $('#heroQ'), $('#heroSuggest'));
 }
-// Index rows reveal the cover next to the cursor.
-document.addEventListener('pointermove', e => {
-  const r = e.target.closest?.('.irow'); if (!r) return;
-  const b = r.getBoundingClientRect();
-  r.style.setProperty('--x', (e.clientX - b.left) + 'px'); r.style.setProperty('--y', (e.clientY - b.top) + 'px');
-});
 
 async function search(q) {
   view.innerHTML = `<p class="muted">Searching…</p>`;
@@ -320,7 +313,7 @@ async function artistPage(id, tab = 'albums', sub) {
 
   const nextHref = nextUp ? `#/album/${id}/${nextUp.collectionId}` : `#/artist/${id}/rank`;
   view.innerHTML = `
-    <section class="bento artist-bento">
+    <section class="bento artist-bento"><div class="backdrop" style="background-image:url('${esc(art(latest.artworkUrl100, 300))}')"></div>
       <a class="tile b-cover" href="#/album/${id}/${latest.collectionId}"><img src="${esc(art(latest.artworkUrl100, 600))}" alt=""></a>
       <div class="tile b-title">
         <div class="eyebrow">Artist</div>
@@ -459,7 +452,7 @@ async function albumPage(artistId, cid) {
   view.innerHTML = `
     <div class="nav"><a href="#/artist/${artistId}">← ${esc(album.artistName)}</a>
       <span>${prev ? `<a href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
-    <section class="bento album-bento">
+    <section class="bento album-bento"><div class="backdrop" style="background-image:url('${esc(art(album.artworkUrl100, 300))}')"></div>
       <div class="tile b-cover"><img src="${esc(art(album.artworkUrl100, 600))}" alt=""></div>
       <div class="tile b-title">
         <div class="eyebrow">${pos}</div>
@@ -596,7 +589,6 @@ attachSuggest($('#searchForm'), $('#q'), $('#suggest'));
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
-  document.documentElement.style.setProperty('--hue', kind === 'artist' || kind === 'album' ? hueFor(a) : HUES[0]);
   closeSheet(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   try {
