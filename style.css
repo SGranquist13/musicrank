@@ -499,3 +499,6 @@ body.on-search .sr{box-shadow:var(--glass-edge),0 30px 80px rgba(0,0,0,.35)}
 
 /* sheet open: the gallery behind it takes no clicks, drags or hovers */
 body.panel-open .gallery.bg,body.panel-open .gallery.bg *{pointer-events:none!important}
+
+.home-title{left:max(var(--pad),20px);right:20px;max-width:none;width:min(420px,calc(100% - 40px))}
+.home-title h1{max-width:none}

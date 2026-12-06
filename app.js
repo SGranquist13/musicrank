@@ -263,7 +263,8 @@ async function seedCovers() {
     let rs = pget('seed3:' + t, 7 * DAY);
     if (!rs) try { rs = pset('seed3:' + t, (await itunes('search', { term: t, entity: 'album', limit: 100 })).results.map(trim)); } catch { rs = []; }
     // Full albums only: singles, EPs, remixes and live sets stay out of the gallery.
-    return rs.filter(r => norm(r.artistName).includes(norm(t)) && kindOf(r) === 'album');
+    // The artist must be the seed itself (or a credited co-artist), not a lookalike like "Drake Milligan".
+    return rs.filter(r => (r.artistName || '').split(/,|&|\/|feat\.?|with|x/i).some(n => norm(n) === norm(t)) && kindOf(r) === 'album');
   }));
   return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
 }
@@ -346,7 +347,8 @@ function mountGallery(root, items, onPick) {
         s.sc = 1;
         // Same-size tiles, but each sits a little off-grid (stable per cell) for a looser, scattered rhythm.
         const h = Math.sin(k * 127.1 + rr * 311.7) * 43758.5453, h2 = Math.sin(k * 269.5 + rr * 183.3) * 24634.6345;
-        s.jx = (h - Math.floor(h) - .5) * .34; s.jy = (h2 - Math.floor(h2) - .5) * .34;
+        // At most ±9px, well inside the 34px gutter, so neighbours can drift but never touch.
+        s.jx = (h - Math.floor(h) - .5) * 18 / cell; s.jy = (h2 - Math.floor(h2) - .5) * 18 / cell;
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
         s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
