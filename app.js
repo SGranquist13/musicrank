@@ -340,15 +340,17 @@ function mountGallery(root, items, onPick) {
     for (const s of slots) {
       const sx = mod(s.c * cell + ox, spanX) - cell * 1.5, sy = mod(s.r * cell + oy, spanY) - cell * 1.5;
       const k = Math.round((sx + cell * 1.5 - ox) / cell), rr = Math.round((sy + cell * 1.5 - oy) / cell);
-      const x = sx + (mod(rr, 2) ? cell / 2 : 0) + (s.jx || 0) * cell, y = sy + (s.jy || 0) * cell;
+      const x = sx + (mod(rr, 2) ? cell / 2 : 0) + (s.jx || 0), y = sy + (s.jy || 0);
       const key = k + ',' + rr;
       if (s.key !== key) {
         s.key = key; const it = items[(mod(k, G) + mod(rr, GR) * (items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G)) % items.length] || null; s.item = it;
-        s.sc = 1;
-        // Same-size tiles, but each sits a little off-grid (stable per cell) for a looser, scattered rhythm.
-        const h = Math.sin(k * 127.1 + rr * 311.7) * 43758.5453, h2 = Math.sin(k * 269.5 + rr * 183.3) * 24634.6345;
-        // At most ±9px, well inside the 34px gutter, so neighbours can drift but never touch.
-        s.jx = (h - Math.floor(h) - .5) * 18 / cell; s.jy = (h2 - Math.floor(h2) - .5) * 18 / cell;
+        // Varied sizes, packed with a fixed gutter so tiles can never overlap: each tile may drift only by
+        // the slack its own size leaves, and the two tiles sharing a gap split that slack between them.
+        const h = Math.sin(k * 127.1 + rr * 311.7) * 43758.5453, h2 = Math.sin(k * 269.5 + rr * 183.3) * 24634.6345, h3 = Math.sin(k * 41.3 + rr * 97.9) * 9871.17;
+        const r1 = h - Math.floor(h), r2 = h2 - Math.floor(h2), r3 = h3 - Math.floor(h3);
+        s.sc = r3 < .3 ? .72 : r3 < .62 ? .86 : 1;
+        const T = cell - 34, m = 13 + (T - T * s.sc) / 4;
+        s.jx = (r1 - .5) * 2 * m; s.jy = (r2 - .5) * 2 * m;
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
         s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
@@ -359,7 +361,7 @@ function mountGallery(root, items, onPick) {
       const sz = (cell - 34) * s.sc;
       s.el.style.width = s.el.style.height = sz + 'px';
       s.el.style.opacity = (.25 + .75 * f).toFixed(3);
-      s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(still ? 0 : -nx * 13).toFixed(2)}deg) rotateX(${(still ? 0 : ny * 8).toFixed(2)}deg)`;
+      s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,0)`;
     }
     if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
       const span = GR * cell;
