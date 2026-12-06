@@ -28,13 +28,13 @@ function artistState(id) {
 const tierOf = (st, kind, id) => TIERS.find(t => st.tiers[kind][t].includes(String(id))) || null;
 function setTier(st, kind, id, tier) {
   id = String(id);
+  const prev = tierOf(st, kind, id);
   TIERS.forEach(t => { const a = st.tiers[kind][t]; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); });
   if (tier) st.tiers[kind][tier].push(id);
   save();
+  if (typeof onGrade === 'function') onGrade(st, kind, id, prev, tier); // defined by extras.js in the browser
 }
-const baseTitle = n => n.toLowerCase()
-  .replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/ - (single|ep)$/, '')
-  .replace(/&/g, 'and').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+const baseTitle = MR.baseTitle;
 const songKey = t => 's:' + t.trackName.toLowerCase()
   .replace(/\s*[\(\[](feat|with|ft)\.?[^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*remaster.*$/, '')
   .replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
@@ -58,6 +58,31 @@ function itunes(path, params) {
     s.src = `https://itunes.apple.com/${path}?${new URLSearchParams({ ...params, callback: name })}`;
     document.body.appendChild(s);
   });
+}
+// Artist photos: iTunes has none, so ask Deezer's keyless public API (JSONP). Exact-name matches only;
+// the answer (even "none") is cached for a month, and callers fall back to the album cover.
+function jsonp(url, ms = 8000) {
+  return new Promise((resolve, reject) => {
+    const name = `__jp${++cb}`, sc = document.createElement('script');
+    const t = setTimeout(() => { done(); reject(new Error('timeout')); }, ms);
+    const done = () => { clearTimeout(t); delete window[name]; sc.remove(); };
+    window[name] = d => { done(); resolve(d); };
+    sc.onerror = () => { done(); reject(new Error('network')); };
+    sc.src = `${url}${url.includes('?') ? '&' : '?'}output=jsonp&callback=${name}`;
+    document.body.appendChild(sc);
+  });
+}
+async function artistPhoto(name) {
+  const key = 'photo:' + (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!key.slice(6)) return '';
+  const hit = pget(key, 30 * DAY); if (hit) return hit.u || '';
+  try {
+    const d = await jsonp(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=5`);
+    const n = x => (x || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+    const m = (d.data || []).find(a => n(a.name) === n(name) && a.picture_xl && !/\/images\/artist\/\//.test(a.picture_xl)); // blank placeholders have an empty hash
+    const u = m?.picture_xl || '';
+    pset(key, { u }); return u;
+  } catch { return ''; }
 }
 const cache = {};
 // Catalog responses also persist in localStorage (one key per entry, trimmed to the fields we use),
@@ -203,7 +228,7 @@ function play(track) {
     $('#pSub').textContent = `${track.artistName} — ${track.collectionName} (30s preview)`;
     $('#player').classList.remove('hidden');
   }
-  audio.play();
+  audio.play()?.catch(() => {});
 }
 audio.onplay = audio.onpause = () => {
   $('#pToggle').textContent = audio.paused ? '▶' : '❚❚';
@@ -243,30 +268,550 @@ function wireSongRows(ul, tracks, st, after) {
 }
 
 // ---------- views ----------
+// ---------- infinite gallery ----------
+// A draggable, throwable, endlessly wrapping field of covers: arc tilt, cursor spotlight, click to focus.
+const SEEDS = ['mf doom', 'post malone', 'jon bellion', 'justin bieber', 'drake', 'the weeknd', 'travis scott', 'kanye west', 'kendrick lamar', 'j cole', 'ed sheeran', 'billie eilish'];
+const asItem = r => ({ name: r.collectionName, artist: r.artistName, artistId: r.artistId, id: r.collectionId, img: r.artworkUrl100, year: year(r.releaseDate) });
+function ownCovers() {
+  const out = [];
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith(CK + 'raw')).forEach(k => {
+      (JSON.parse(localStorage.getItem(k))?.d?.results || []).filter(r => r.wrapperType === 'collection' && r.artworkUrl100 && kindOf(r) === 'album').forEach(r => out.push(asItem(r)));
+    });
+  } catch {}
+  return out;
+}
+async function seedCovers() {
+  // Keep only albums by the seed artist itself, so search noise from other artists stays out.
+  const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const parts = await Promise.all(SEEDS.map(async t => {
+    let rs = pget('seed3:' + t, 7 * DAY);
+    if (!rs) try { rs = pset('seed3:' + t, (await itunes('search', { term: t, entity: 'album', limit: 100 })).results.map(trim)); } catch { rs = []; }
+    // Full albums only: singles, EPs, remixes and live sets stay out of the gallery.
+    // The artist must be the seed itself (or a credited co-artist), not a lookalike like "Drake Milligan".
+    return rs.filter(r => (r.artistName || '').split(/,|&|\/|\bfeat\.?\s|\bwith\b|\sx\s/i).some(n => norm(n) === norm(t)) && kindOf(r) === 'album');
+  }));
+  return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
+}
+async function galleryCovers() {
+  // One cover per album: editions, remixes and acoustic singles of the same title collapse to one.
+  const base = x => x.artistId + ':' + (x.name || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s*-\s*(single|ep)$/, '').trim();
+  const seen = new Set(), pick = list => list.filter(x => x.img && !seen.has(base(x)) && seen.add(base(x)));
+  const own = pick(ownCovers());
+  const mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  if (own.length >= 24) return mix(own);
+  return mix([...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId));
+}
+// The rail: a frosted scroll indicator on the right edge. The gallery owns it on the home screen and the
+// home panel owns it while open; each passes its position (0..1), visible share (0..1) and a seek handler.
+const rail = (() => {
+  if (typeof document === 'undefined') return { show() {}, hide() {} };
+  const el = document.createElement('div'); el.className = 'rail'; el.setAttribute('aria-hidden', 'true');
+  // Two thumbs: in wrap mode the second trails one track-length behind, so the thumb slides off one end
+  // and back in at the other with no jump.
+  el.innerHTML = '<div class="rail-track"><i class="rail-thumb"></i><i class="rail-thumb"></i></div>';
+  document.body.appendChild(el);
+  const track = el.firstChild, [thumb, twin] = track.children;
+  let seek = null, held = false, live;
+  const at = e => { const b = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)); };
+  track.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); held = true; track.setPointerCapture(e.pointerId); el.classList.add('held'); seek?.(at(e)); });
+  track.addEventListener('pointermove', e => { if (held) seek?.(at(e)); });
+  const up = () => { held = false; el.classList.remove('held'); };
+  track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
+  return {
+    show(pos, size, onSeek, moving, wrap) {
+      seek = onSeek; el.classList.add('on'); el.classList.toggle('wrap', !!wrap);
+      size = Math.min(wrap ? .5 : 1, Math.max(.08, size));
+      thumb.style.height = twin.style.height = (size * 100).toFixed(2) + '%';
+      if (wrap) { thumb.style.top = (pos * 100).toFixed(3) + '%'; twin.style.top = ((pos - 1) * 100).toFixed(3) + '%'; }
+      else { thumb.style.top = (pos * (1 - size) * 100).toFixed(2) + '%'; twin.style.top = '-200%'; }
+      if (moving) { el.classList.add('live'); clearTimeout(live); live = setTimeout(() => el.classList.remove('live'), 900); }
+    },
+    hide() { el.classList.remove('on', 'live'); seek = null; },
+  };
+})();
+function mountGallery(root, items, onPick) {
+  root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
+  const stage = root.children[0], glow = root.children[1];
+  // The field repeats the whole collection as a G x GR block, so every album shows once per block
+  // and the side bar can say where in the collection you are.
+  let G = 1, GR = 1;
+  const layout = () => { G = Math.max(1, Math.ceil(Math.sqrt(items.length))); GR = Math.max(1, Math.ceil(items.length / G)); };
+  layout();
+  let explore = true, W, H, cell, cols, rows, slots = [], ox = Math.random() * 400, oy = Math.random() * 300, vx = 0, vy = 0, drag = null, moved = 0, mx = null, my = 0;
+  const mod = (n, m) => ((n % m) + m) % m;
+  const rmq = matchMedia('(prefers-reduced-motion: reduce)');
+  const calm = () => prefs.calm ?? rmq.matches; // user setting wins; otherwise follow the OS
+  let touched = -1e9; const poke = () => { touched = performance.now(); };
+  // Look-and-feel variants (1 mosaic, 2 depth, 3 float, 4 breathe). Every one keeps a fixed gutter between
+  // tiles so nothing ever overlaps; there is no cursor spotlight.
+  const SMALL = 6; // only genuinely tiny sets (1-5 covers) get a finite centered layout instead of an endless tiling
+  const galPick = () => { const v = parseInt(new URLSearchParams(location.search).get('gallery') ?? prefs.galv ?? 0, 10); return Number.isFinite(v) ? Math.min(6, Math.max(0, v)) : 0; };
+  let variant = galPick(); // 0 Classic (default), 1 Mosaic, 2 Depth, 3 Float, 4 Breathe
+  const sw = () => document.querySelector('.gal-switch');
+  const isSmall = () => items.length > 0 && items.length < SMALL;
+  const margin = () => variant === 1 ? 2.5 : 1.5;
+  const rnd = (a, b, c) => { const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return h - Math.floor(h); };
+  function build() {
+    W = root.clientWidth; H = root.clientHeight;
+    cell = Math.max(150, Math.min(250, W / 5)) + 34;
+    const M = margin();
+    cols = Math.ceil(W / cell) + Math.ceil(M * 2); rows = Math.ceil(H / cell) + Math.ceil(M * 2);
+    stage.innerHTML = ''; slots = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const el = document.createElement('button'); el.className = 'g-tile'; el.tabIndex = -1;
+      const img = new Image(); img.alt = ''; img.draggable = false; img.onload = () => el.classList.add('in');
+      const badge = document.createElement('i'); badge.className = 'g-badge';
+      el.append(img, badge); stage.appendChild(el); slots.push({ el, img, badge, r, c, key: null });
+    }
+  }
+  function setItem(s, it) {
+    if (s.item === it && s.set) return; s.item = it; s.set = true;
+    s.el.classList.remove('in');
+    if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
+    s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
+    s.el.style.visibility = it ? '' : 'hidden';
+  }
+  // Few albums (say, filtering to your one S): show them once, large and centered, not tiled endlessly.
+  function layoutSmall() {
+    const N = items.length, cc = N <= 3 ? N : Math.ceil(Math.sqrt(N * 1.5)), rr = Math.ceil(N / cc), gap = 30;
+    const size = Math.max(90, Math.min((W * .78 - (cc - 1) * gap) / cc, (H * .56 - (rr - 1) * gap) / rr, N === 1 ? 460 : 340));
+    const totalH = rr * size + (rr - 1) * gap, y0 = H * .46 - totalH / 2;
+    slots.forEach((s, i) => {
+      if (i >= N) { s.key = null; s.set = false; s.item = null; s.el.style.visibility = 'hidden'; return; }
+      s.key = 'small'; setItem(s, items[i]);
+      const r = Math.floor(i / cc), c = i % cc, rowN = r < rr - 1 ? cc : N - (rr - 1) * cc;
+      const x = (W - (rowN * size + (rowN - 1) * gap)) / 2 + c * (size + gap), y = y0 + r * (size + gap);
+      s.el.style.width = s.el.style.height = size + 'px'; s.el.style.opacity = 1; s.el.className = 'g-tile in';
+      s.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    });
+  }
+
+  // ---- Shelf views (5 vinyl, 6 CDs): records stand spine-out; hover or focus pulls one out to show its cover.
+  const shelf = document.createElement('div'); shelf.className = 'g-shelf'; shelf.hidden = true; root.appendChild(shelf);
+  let shelfSig = '', shelfItems = [], ver = 0, shelfS = 200;
+  const isShelf = () => variant >= 5;
+  const chunk = (a, k) => Array.from({ length: Math.ceil(a.length / k) }, (_, i) => a.slice(i * k, i * k + k));
+  function renderShelf() {
+    const cd = variant === 6, n = items.length;
+    shelf.className = 'g-shelf ' + (cd ? 'cd' : 'vinyl'); shelf.innerHTML = ''; shelfItems = [];
+    if (!n) return;
+    let S, groups, w;
+    if (!cd) {
+      w = 54; const maxPer = Math.max(3, Math.floor((W - 140) / (w + 4)));
+      const fit = Math.max(1, Math.floor((H - 250) / 304));
+      const rowsN = Math.max(1, Math.ceil(n / maxPer), Math.min(fit, Math.ceil(n / 5)));
+      S = Math.round(Math.max(150, Math.min(260, (H - 250) / rowsN - 64)));
+      groups = chunk(items, Math.ceil(n / rowsN));
+    } else {
+      w = 30; S = 230;
+      const m = Math.max(5, Math.min(14, Math.floor((H - 300) / 33)));
+      groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
+    }
+    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', '230px');
+    const inner = document.createElement('div'); inner.className = 'g-in';
+    let idx = 0;
+    for (const g of groups) {
+      const row = document.createElement('div'); row.className = cd ? 'tower' : 'g-row';
+      for (const it of g) {
+        const i = idx++, b = document.createElement('button'); b.type = 'button'; b.className = 'rec'; b.dataset.i = i; shelfItems.push(it);
+        b.setAttribute('aria-label', `${it.name} by ${it.artist}${it.tier ? ', graded ' + it.tier : ''}`);
+        const url = esc(art(it.img, 300));
+        b.style.setProperty('--cv', `url("${url}")`);
+        if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
+        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img alt="" src="${url}"><span class="rec-t">${esc(it.name)}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
+        row.appendChild(b);
+      }
+      inner.appendChild(row);
+    }
+    shelf.appendChild(inner);
+  }
+  // Place the pulled-out cover so it stays on screen, and say where it grows from.
+  function aim(rec) {
+    const cd = variant === 6, S = shelfS, r = rec.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const need = cd ? S : S * 1.36, lift = cd ? 0 : 16;
+    const fl = W < need + 28 ? 14 : Math.min(Math.max(cx - S / 2, 14), W - need - 14);
+    const ft = Math.max(72, Math.min(cy - S / 2 - lift, Math.max(72, H - S - 150)));
+    const st = (k, v) => rec.style.setProperty(k, v + 'px');
+    st('--fx', fl - r.left); st('--fy', ft - r.top + lift); st('--dx', fl - r.left + S * .42); st('--dy', ft - r.top + lift + S * .03);
+    rec.style.setProperty('--to', `${cx - fl}px ${cy - ft}px`);
+  }
+  shelf.addEventListener('pointerover', e => { const r = e.target.closest('.rec'); if (r && !r.contains(e.relatedTarget)) aim(r); });
+  shelf.addEventListener('focusin', e => { const r = e.target.closest('.rec'); if (r) aim(r); });
+  shelf.addEventListener('click', e => { const b = e.target.closest('.rec'); if (b && shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face')); });
+  function frame() {
+    if (!root.isConnected) return;
+    const still = calm(), now = performance.now(), idle = now - touched;
+    const sh = isShelf(); shelf.hidden = !sh; stage.style.display = sh ? 'none' : '';
+    if (sh) { const sig = variant + '|' + W + '|' + H + '|' + ver; if (sig !== shelfSig) { shelfSig = sig; renderShelf(); } sw()?.classList.remove('na'); rail.hide(); requestAnimationFrame(frame); return; }
+    const sm = isSmall(); sw()?.classList.toggle('na', sm);
+    if (sm) { layoutSmall(); rail.hide(); requestAnimationFrame(frame); return; }
+    if (!drag) { ox += vx; oy += vy; const fr = still ? .8 : .9; vx *= fr; vy *= fr;
+      // Drift only after a few seconds without input, easing in; never when motion is calmed.
+      if (!still && idle > 4000 && Math.abs(vx) + Math.abs(vy) < .08) ox -= (explore ? .25 : .12) * Math.min(1, (idle - 4000) / 2000); }
+    const M = margin(), spanX = cols * cell, spanY = rows * cell, T = cell - 34;
+    const stride = items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G;
+    const pick = (k, rr) => items[(mod(k, G) + mod(rr, GR) * stride) % items.length] || null;
+    if (variant === 2 && mx != null && !still) stage.style.transform = `translate3d(${((W / 2 - mx) * .02).toFixed(1)}px,${((H / 2 - my) * .02).toFixed(1)}px,0)`; else stage.style.transform = '';
+    for (const s of slots) {
+      const sx = mod(s.c * cell + ox, spanX) - cell * M, sy = mod(s.r * cell + oy, spanY) - cell * M;
+      const k = Math.round((sx + cell * M - ox) / cell), rr = Math.round((sy + cell * M - oy) / cell);
+      const key = variant + ':' + k + ',' + rr;
+      if (s.key !== key) {
+        s.key = key; s.set = false; s.role = 'tile'; s.big = false;
+        const r1 = rnd(k, rr, 1), r2 = rnd(k, rr, 2), r3 = rnd(k, rr, 3);
+        if (variant === 1) {
+          // Bento: one 2x2 feature per 4x4 block, rest single tiles; a feature's other cells stay empty.
+          const bx = Math.floor(k / 4), by = Math.floor(rr / 4), ax = bx * 4 + (rnd(bx, by, 7) < .5 ? 0 : 2), ay = by * 4 + (rnd(bx, by, 8) < .5 ? 0 : 2);
+          const inF = k >= ax && k < ax + 2 && rr >= ay && rr < ay + 2;
+          if (inF) { s.role = k === ax && rr === ay ? 'feature' : 'void'; s.big = s.role === 'feature'; }
+          s.sc = 1; s.jx = s.jy = 0; s.depth = s.big ? 2 : 1;
+        } else if (variant === 0) {
+          s.sc = .84 + r3 * .16; s.jx = (r1 - .5) * 12; s.jy = (r2 - .5) * 12; s.depth = 1;
+          s.coff = rnd(k, 0, 11) * cell * .5; // whole columns sit at different heights: a staggered wall that can never collide
+        } else if (variant === 2) {
+          s.depth = r3 < .34 ? 0 : r3 < .68 ? 1 : 2; s.sc = [.62, .8, 1][s.depth];
+          const m = 13 + (T - T * s.sc) / 4; s.jx = (r1 - .5) * 2 * m; s.jy = (r2 - .5) * 2 * m;
+        } else if (variant === 3) {
+          s.sc = .9 + r3 * .1; s.jx = (r1 - .5) * 8; s.jy = (r2 - .5) * 8;
+        } else {
+          s.sc = r3 < .3 ? .8 : r3 < .62 ? .9 : 1; s.jx = (r1 - .5) * 8; s.jy = (r2 - .5) * 8;
+        }
+        s.ph = r1 * 6.28;
+        if (s.role === 'void') { s.item = null; s.el.style.visibility = 'hidden'; }
+        else setItem(s, pick(k, rr));
+        s.el.className = 'g-tile' + (s.img.complete && s.img.naturalWidth && s.item ? ' in' : '') + (variant === 2 ? ' d' + s.depth : '');
+      }
+      if (s.role === 'void') continue;
+      const stag = variant <= 1 ? 0 : (mod(rr, 2) ? cell / 2 : 0);
+      let x = sx + stag + s.jx, y = sy + s.jy + (variant === 0 ? s.coff : 0);
+      let sz = (s.big ? 2 * cell - 34 : T) * s.sc, cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
+      if (!still) {
+        if (variant === 3) cy += Math.sin(now / 1200 + s.ph) * 3;
+        if (variant === 4) sz *= .94 + .06 * Math.sin(now / 1700 + (k + rr) * .55);
+      }
+      s.el.style.width = s.el.style.height = sz.toFixed(1) + 'px';
+      s.el.style.opacity = variant === 2 ? [.55, .78, 1][s.depth] : 1;
+      s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,0)`;
+    }
+    if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
+      const span = GR * cell;
+      rail.show(mod(-oy, span) / span, H / span, f => { oy = -f * span + H / 2; vx = vy = 0; }, !!drag || Math.abs(vy) > .4, true);
+    } else if (!document.body.classList.contains('panel-open')) rail.hide();
+    requestAnimationFrame(frame);
+  }
+  root.addEventListener('pointerdown', e => { if (isShelf()) return; poke(); drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
+  root.addEventListener('pointermove', e => {
+    const b = root.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top;
+    if (!drag) return; poke();
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+    ox += dx; oy += dy; vx = dx; vy = dy; moved += Math.abs(dx) + Math.abs(dy);
+  });
+  const end = e => {
+    if (!drag) return; drag = null; root.classList.remove('grab');
+    if (moved < 6) { const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('.g-tile'); const s = slots.find(q => q.el === t); if (s?.item) onPick(s.item, t); }
+  };
+  root.addEventListener('pointerup', end); root.addEventListener('pointercancel', () => { drag = null; root.classList.remove('grab'); });
+  root.addEventListener('pointerleave', () => { if (!drag) mx = null; glow.style.background = 'none'; });
+  // Wheel feeds momentum instead of jumping, so notched mouse wheels glide like a trackpad.
+  root.addEventListener('wheel', e => {
+    if (!explore || isShelf()) return; e.preventDefault(); poke();
+    const u = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1, c = v => Math.max(-40, Math.min(40, v));
+    vx = c(vx - e.deltaX * u * .1); vy = c(vy - e.deltaY * u * .1);
+  }, { passive: false });
+  root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
+  new ResizeObserver(build).observe(root);
+  build(); frame();
+  return { variant: () => variant, style(n) { variant = n; shelfSig = ''; build(); }, set(list) { items = list; ver++; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
+}
+// Everything behind an open modal is inert: no clicks, no focus, no screen-reader reach.
+function inertBg(on, keep) { [...document.body.children].forEach(n => { if (n === keep || n.matches('script,.toast')) return; n.toggleAttribute('inert', on); }); }
+// Focus mode: the picked cover flies to the center, caption types out.
+function openFocus(it, from) {
+  document.querySelector('.g-focus')?.remove();
+  const o = document.createElement('div'); o.className = 'g-focus'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', it.name);
+  o.innerHTML = `<div class="gf-scrim"></div><figure><img src="${esc(art(it.img, 600))}" alt=""></figure>
+    <div class="gf-cap"><h3></h3><p>${it.tier ? `<span class="badge t-${it.tier}">${it.tier}</span> ` : ''}${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
+    <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button">Close</button></div></div>`;
+  document.body.appendChild(o); inertBg(true, o);
+  const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); inertBg(false); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
+  const esc_ = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc_);
+  o.querySelector('.gf-scrim').onclick = o.querySelector('button').onclick = close;
+  o.querySelectorAll('a').forEach(a => a.onclick = () => { inertBg(false); o.remove(); document.removeEventListener('keydown', esc_); });
+  requestAnimationFrame(() => {
+    o.classList.add('on');
+    if (from && img.animate) { const a = from.getBoundingClientRect(), b = img.getBoundingClientRect();
+      img.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width})` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.32,.72,0,1)' }); }
+    let i = 0; const t = setInterval(() => { h3.textContent = it.name.slice(0, ++i); if (i >= it.name.length) clearInterval(t); }, 32);
+  });
+}
+
+// The gallery is the app: one persistent full-screen field behind every page.
+const HAS_DOM = typeof requestAnimationFrame === 'function';
+if (HAS_DOM) {
+  // One rule for every transient layer (menus, popovers): a press outside closes it and goes no further,
+  // so it can never also activate whatever sits behind. Escape closes the top layer too.
+  const layers = [
+    { el: () => document.querySelector('.gal-switch.open'), close: n => { n.classList.remove('open'); n.querySelector('.gs-cur')?.setAttribute('aria-expanded', 'false'); } },
+    { el: () => document.querySelector('details.pop[open], details.override[open]'), close: n => n.removeAttribute('open') },
+  ];
+  let eat = 0;
+  const outside = e => { for (const L of layers) { const n = L.el(); if (n && !n.contains(e.target)) return [L, n]; } };
+  document.addEventListener('pointerdown', e => { const h = outside(e); if (!h) return; h[0].close(h[1]); eat = Date.now(); e.stopImmediatePropagation(); }, true);
+  document.addEventListener('click', e => { if (Date.now() - eat < 700) { eat = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; for (const L of layers) { const n = L.el(); if (n) { L.close(n); e.stopImmediatePropagation(); return; } } }, true);
+}
+const bg = HAS_DOM ? mountGallery($('#bg'), [], openFocus) : null;
+function bgSet(items, mode) {
+  if (items) bg?.set(items);
+  bg?.mode(mode);
+  document.body.classList.toggle('explore', mode === 'explore');
+}
+const itemOf = (a, tier) => ({ name: a.collectionName.replace(/ - (Single|EP)$/i, ''), artist: a.artistName, artistId: a.artistId, id: a.collectionId, img: a.artworkUrl100, year: year(a.firstDate || a.releaseDate), tier });
+// Every album you've graded, across all artists, from the local ratings and cached catalog.
+function collection() {
+  const out = [];
+  for (const [id, st] of Object.entries(store)) {
+    if (id === '_prefs' || !st?.tiers) continue;
+    const raw = pget('raw' + id, 365 * DAY); if (!raw) continue;
+    const seen = new Set();
+    raw.results.filter(r => r.wrapperType === 'collection' && String(r.artistId) === String(id) && kindOf(r) !== 'other').forEach(a => {
+      const key = albumKey(a); if (seen.has(key)) return; seen.add(key);
+      const eds = raw.results.filter(r => r.wrapperType === 'collection' && albumKey(r) === key);
+      const tracks = (eds.map(e => pget('c' + e.collectionId, 365 * DAY)).find(Boolean)) || [];
+      const r = albumRating(artistState(id), a, tracks);
+      if (r.final) out.push(itemOf(a, r.final));
+    });
+  }
+  return out.sort((x, y) => TIERS.indexOf(x.tier) - TIERS.indexOf(y.tier));
+}
+let gradeFilter = null;
+const GALS = [['0', 'Classic', 'Staggered wall'], ['1', 'Mosaic', 'Bento tiles'], ['2', 'Depth', 'Layered sizes'], ['3', 'Float', 'Gentle bob'], ['4', 'Breathe', 'Slow swell'], ['5', 'Vinyl shelf', 'Pull out a record'], ['6', 'CD rack', 'Pull out a case']];
 function home() {
-  const mine = Object.entries(store).filter(([k, s]) => k !== '_prefs' && s.name);
-  view.innerHTML = `<div class="empty"><h1>Listen anywhere.<br><em>Rate it here.</em></h1>
-    <p class="muted">Pick an artist and play their albums wherever you listen. Tap S–F on each song as it plays.<br>
-    Album ratings and rankings build themselves from your song ratings. Override any you disagree with.</p></div>
-    ${mine.length ? `<h2>Your artists</h2><div class="grid">${mine.map(([id, s]) => `
-      <a class="card" href="#/artist/${id}"><img src="${esc(s.art)}" alt=""><div class="t">${esc(s.name)}</div></a>`).join('')}</div>` : ''}`;
+  const mine = collection();
+  const shown = () => gradeFilter ? mine.filter(x => x.tier === gradeFilter) : mine;
+  const counts = Object.fromEntries(TIERS.map(t => [t, mine.filter(x => x.tier === t).length]));
+  view.innerHTML = `<section class="overlay home-ui">
+    ${mine.length ? '' : `<div class="hero">
+      <span class="hero-kick">MusicRank</span>
+      <h1>Rank every song.<br><em>Own every album.</em></h1>
+      <p>Grade an artist's songs from S to F and watch their albums sort themselves.</p>
+      <form class="hero-search" role="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+        <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
+        <ul class="suggest" role="listbox" hidden></ul></form>
+      <div class="hero-chips">${SUGGESTED.slice(0, 5).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></div>`}
+    <div class="home-bar">
+      ${mine.length ? `<div class="hb-l"><div class="hb-t"><b>Your collection</b><span class="hb-sub">${mine.length} graded album${mine.length === 1 ? '' : 's'} · <i class="hb-hint">drag to explore</i></span></div>${prefs.last ? `<a class="hb-resume" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume">Resume · ${esc(prefs.last.name)}</a>` : ''}</div>
+      <nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : '<div></div><div></div>'}
+      <div class="gal-switch" role="group" aria-label="Gallery style"><button type="button" class="gs-cur" aria-haspopup="true" aria-expanded="false"><span>View</span><b class="gs-name">Classic</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 7.5 3-3 3 3"/></svg></button><div class="gs-menu" role="menu">${GALS.map(([n, l, d]) => `<button type="button" role="menuitem" data-gal="${n}">${l}<small>${d}</small></button>`).join('')}</div></div>
+    </div>
+  </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
+  ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
+  const curGal = () => bg?.variant?.() ?? 0;
+  const markGal = () => {
+    const v = curGal(), g = view.querySelector('.gal-switch');
+    view.querySelectorAll('[data-gal]').forEach(b => b.classList.toggle('on', +b.dataset.gal === v));
+    g.querySelector('.gs-name').textContent = GALS[v][1];
+    const h = view.querySelector('.hb-hint'); if (h) h.textContent = v >= 5 ? 'hover to pull one out' : 'drag to explore';
+  };
+  markGal();
+  view.querySelector('.gal-switch').onclick = e => {
+    const g = e.currentTarget;
+    if (e.target.closest('.gs-cur')) { const o = g.classList.toggle('open'); g.querySelector('.gs-cur').setAttribute('aria-expanded', o); return; }
+    const b = e.target.closest('[data-gal]'); if (!b) return;
+    prefs.galv = +b.dataset.gal; save(); history.replaceState(null, '', location.pathname + location.hash); bg?.style(prefs.galv); markGal(); g.classList.remove('open');
+  };
+  const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
+  view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });
+  if (gradeFilter && !counts[gradeFilter]) gradeFilter = null;
+  view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter));
+  bgSet(mine.length ? shown() : ownCovers(), 'explore');
+  if (!mine.length) galleryCovers().then(list => { if (list.length && location.hash.length < 3) bg?.set(list); });
+  wirePanel(location.hash === '#/home');
+}
+
+// ---------- home panel ----------
+// Scrolling down on the gallery builds up a pull; past a threshold the gallery blurs back and this panel
+// rises with search, recent artists and your rankings. Scrolling up from the panel's top returns.
+const SUGGESTED = ['MF DOOM', 'Post Malone', 'Jon Bellion', 'Justin Bieber', 'Kendrick Lamar', 'The Weeknd', 'J. Cole', 'Billie Eilish'];
+function recentArtists() {
+  return Object.entries(store).filter(([id, st]) => id !== '_prefs' && st?.name)
+    .map(([id, st]) => ({ id, name: st.name, art: st.art, seen: st.seen || 0, n: TIERS.reduce((t, k) => t + (st.tiers?.songs?.[k]?.length || 0), 0) }))
+    .sort((a, b) => b.seen - a.seen).slice(0, 12);
+}
+function homePanel(mine) {
+  const recent = recentArtists(), searches = prefs.recent || [];
+  const byTier = TIERS.map(t => [t, mine.filter(x => x.tier === t)]).filter(([, l]) => l.length);
+  return `<section class="home-panel" aria-label="Your home" aria-hidden="true">
+    <button type="button" class="hp-grab" aria-label="Back to gallery"></button>
+    <button type="button" class="hp-close" aria-label="Back to gallery"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>
+    <div class="hp-inner">
+      <header class="hp-head"><h1>${mine.length ? 'Your music' : 'Find your music'}</h1>
+        <p>${mine.length ? `${mine.length} album${mine.length === 1 ? '' : 's'} ranked across ${new Set(mine.map(x => x.artistId)).size} artist${new Set(mine.map(x => x.artistId)).size === 1 ? '' : 's'}` : 'Search an artist to start grading their songs'}</p></header>
+      <form class="hp-search" role="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+        <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
+        <ul class="suggest" role="listbox" hidden></ul>
+      </form>
+      <div class="hp-chips"><span>${searches.length ? 'Recent' : 'Try'}</span>${(searches.length ? searches : SUGGESTED).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
+
+      ${recent.length ? `<section class="hp-card"><h2>Recent artists</h2>
+      <div class="hp-row">${recent.map(a => `<a class="hp-artist" href="#/artist/${a.id}">
+        <figure>${a.art ? `<img src="${esc(a.art)}" alt="" loading="lazy">` : ''}</figure>
+        <div class="t">${esc(a.name)}</div><div class="s">${a.n ? `${a.n} song${a.n === 1 ? '' : 's'} graded` : 'Not started'}</div></a>`).join('')}</div>
+      </section>` : ''}
+
+      <section class="hp-card"><h2>Your rankings</h2>
+      ${byTier.length ? byTier.map(([t, l]) => `<div class="hp-tier t-${t}"><span class="hp-glyph">${t}</span><div class="hp-covers">${l.map(x => `
+        <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
+        : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
+            <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}</section>
+      ${prefs.last ? `<a class="hp-resume" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume"><span>Resume</span><b>${esc(prefs.last.name)}</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a>` : ''}
+      <div class="hp-tools"><a href="#/stats">Stats</a><a href="#/compare">Compare artists</a><button type="button" data-tool="share">Share profile</button><button type="button" data-tool="export">Export backup</button><button type="button" data-tool="import">Import backup</button><input type="file" accept="application/json,.json" data-tool="importfile" hidden></div>
+      <p class="hp-foot"><label class="switch"><input type="checkbox" data-calm ${(prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'checked' : ''}><span></span>Reduce motion</label></p>
+      ${prefs.demo?.length ? `<p class="hp-foot"><button type="button" class="hp-link" data-demo="clear">Remove sample ratings</button></p>` : ''}
+    </div>
+  </section>`;
+}
+// Sample ratings: real catalog data for a few artists with made-up grades, so the home has something to show.
+// Each album gets a base grade and its songs land near it. Marked in prefs.demo so they can be removed.
+const DEMO = [['MF DOOM', ['S', 'A', 'B']], ['Post Malone', ['A', 'B', 'C']], ['Jon Bellion', ['S', 'A']], ['Justin Bieber', ['B', 'C', 'D']], ['Kendrick Lamar', ['S', 'S', 'A']]];
+async function seedDemo() {
+  const ids = [];
+  await Promise.all(DEMO.map(async ([name, grades], n) => {
+    const hit = (await itunes('search', { term: name, entity: 'musicArtist', limit: 1 })).results[0]; if (!hit) return;
+    const id = String(hit.artistId), d = await getDiscography(id), st = artistState(id);
+    const albums = d.main.slice().sort((a, b) => b.releaseDate.localeCompare(a.releaseDate)).slice(0, grades.length);
+    const lists = await tracksFor(albums);
+    albums.forEach((a, i) => lists[i].forEach((t, j) => {
+      const b = TIERS.indexOf(grades[i]), jit = [0, 0, 1, -1, 0, 1, 0, 2][(j * 5 + i * 3 + n) % 8];
+      setTier(st, 'songs', songKey(t), TIERS[Math.max(0, Math.min(5, b + jit))]);
+    }));
+    st.name = d.artist?.artistName || name; st.art = art(albums[0]?.artworkUrl100, 300); st.seen = Date.now() - n * 6e4;
+    ids.push(id);
+  }));
+  prefs.demo = ids; save();
+}
+function clearDemo() { (prefs.demo || []).forEach(id => delete store[id]); delete prefs.demo; save(); }
+let panelOff = null;
+function wirePanel(startOpen) {
+  panelOff?.();
+  const panel = view.querySelector('.home-panel'), inner = panel.querySelector('.hp-inner'), hint = view.querySelector('.more-hint');
+  const BACK = 220;
+  const scrim = document.createElement('div'); scrim.className = 'hp-scrim'; view.appendChild(scrim); scrim.onclick = () => setOpen(false);
+  let up = 0, open = false, idle;
+  const setOpen = (o, quiet) => {
+    open = o; up = 0;
+    panel.classList.toggle('open', o); panel.setAttribute('aria-hidden', String(!o));
+    document.body.classList.toggle('panel-open', o);
+    $('#bg').inert = o; view.querySelector('.home-ui')?.toggleAttribute('inert', o);
+    bgSet(null, o ? 'ambient' : 'explore');
+    if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
+    // Once you close the sheet, scrolling goes back to the gallery for the rest of the visit.
+    if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); requestAnimationFrame(() => railPanel(false)); }
+  };
+  // Scrolling never opens the sheet; it only closes it when you scroll up past its top.
+  const onWheel = e => {
+    if (!open) return;
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    clearTimeout(idle);
+    if (inner.scrollTop <= 0 && dy < 0) {
+      up -= dy; if (up >= BACK) setOpen(false);
+      idle = setTimeout(() => up = 0, 300);
+    } else up = 0;
+  };
+  const onKey = e => { if (e.key === 'Escape' && open && !document.activeElement?.closest('.suggest, .hp-search')) setOpen(false); };
+  addEventListener('wheel', onWheel, { passive: true });
+  addEventListener('keydown', onKey);
+  // The tab opens on a click or a short upward drag.
+  let tug = null;
+  hint.onpointerdown = e => { tug = e.clientY; hint.setPointerCapture(e.pointerId); };
+  hint.onpointermove = e => { if (tug != null && tug - e.clientY > 24) { tug = null; setOpen(true); } };
+  hint.onpointerup = () => { if (tug != null) setOpen(true); tug = null; };
+  hint.onpointercancel = () => { tug = null; };
+  panel.querySelectorAll('.hp-grab, .hp-close').forEach(b => b.onclick = () => setOpen(false));
+  const railPanel = moving => {
+    const max = inner.scrollHeight - inner.clientHeight;
+    if (max < 4) return rail.hide();
+    rail.show(inner.scrollTop / max, inner.clientHeight / inner.scrollHeight, f => inner.scrollTop = f * max, moving);
+  };
+  inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
+  panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); document.body.classList.toggle('calm', e.target.checked); };
+  wireTools(panel);
+  const hs = view.querySelector('.hero-search'); if (hs) attachSuggest(hs, hs.querySelector('input'), hs.querySelector('.suggest'));
+  const f = panel.querySelector('.hp-search');
+  attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
+  panel.querySelectorAll('[data-demo]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = b.dataset.demo === 'load' ? 'Loading…' : 'Removing…';
+    try { b.dataset.demo === 'load' ? await seedDemo() : clearDemo(); } catch (e) { console.error(e); }
+    home();
+  });
+  inner.tabIndex = -1;
+  panelOff = () => { removeEventListener('wheel', onWheel); removeEventListener('keydown', onKey); clearTimeout(idle); document.body.classList.remove('panel-open'); $('#bg').inert = false; panelOff = null; };
+  if (startOpen) setOpen(true, true);
 }
 
 async function search(q) {
-  view.innerHTML = `<p class="muted">Searching…</p>`;
-  const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 12 });
-  if (!d.results.length) { view.innerHTML = `<p class="muted">No artists found for “${esc(q)}”.</p>`; return; }
-  view.innerHTML = `<h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map(a => `
-    <a class="card" href="#/artist/${a.artistId}"><img data-artist="${a.artistId}" alt="">
-    <div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></a>`).join('')}</div>`;
-  // One batched lookup for every artist's latest cover, filled in after the names render.
-  const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
-  // Results come as artist, album, artist, album…; an album's own artistId can differ (collabs), so go by order.
-  let who;
-  r.results.forEach(x => {
-    if (x.wrapperType === 'artist') who = x.artistId;
-    else view.querySelectorAll(`img[data-artist="${who}"]`).forEach(img => { if (!img.src) img.src = art(x.artworkUrl100, 300); });
-  });
+  prefs.recent = [q, ...(prefs.recent || []).filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8); save();
+  bgSet(null, 'ambient');
+  view.innerHTML = `<section class="sr" aria-busy="true"><p class="sr-eyebrow">Results for “${esc(q)}”</p>
+    <div class="sr-top sk"><i class="sr-art"></i><div><i class="sk-line w40"></i><i class="sk-line w70 big"></i><i class="sk-line w30"></i></div></div></section>`;
+  const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 15 });
+  // One batched lookup for every artist's latest cover. Results come as artist, album, artist, album…;
+  // an album's own artistId can differ (collabs), so go by order. Artists with no albums are dropped:
+  // there is nothing to rank, and they are usually lookalike accounts.
+  const cover = {};
+  if (d.results.length) {
+    const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
+    let who; r.results.forEach(x => { if (x.wrapperType === 'artist') who = x.artistId; else if (who && !cover[who] && x.artworkUrl100) cover[who] = art(x.artworkUrl100, 400); });
+  }
+  const norm = x => (x || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+  const want = norm(q);
+  const list = d.results.filter(a => cover[a.artistId]);
+  // Best match: how many of the catalog's album hits for this query belong to each artist is a good
+  // popularity signal ("kendrick" -> Kendrick Lamar, not an obscure exact "Kendrick"). Name match breaks ties.
+  const pop = {};
+  try { (await itunes('search', { term: q, entity: 'album', limit: 60 })).results.forEach(x => { if (x.artistId) pop[x.artistId] = (pop[x.artistId] || 0) + 1; }); } catch {}
+  const score = a => (pop[a.artistId] || 0) * 10 + (norm(a.artistName) === want ? 6 : norm(a.artistName).startsWith(want) ? 3 : 0);
+  list.sort((x, y) => score(y) - score(x));
+  const top = list[0];
+  // With an exact match, lookalikes ("Post Malone Zombie", "FencePost Malone") are noise: keep only
+  // names that are the query plus one word at most, and cap them. Otherwise show the catalog's runners-up.
+  const exact = top && (norm(top.artistName) === want || (pop[top.artistId] || 0) >= 4);
+  const words = x => (x || '').toLowerCase().replace(/&/g, 'and').split(/[^a-z0-9]+/).filter(Boolean);
+  const qw = words(q);
+  const near = a => { const w = words(a.artistName); return w.length <= qw.length + 1 && qw.every((t, i) => w[i] === t); };
+  const rest = exact ? [] : list.filter(a => a !== top).slice(0, 6); // a clear match stands alone; lookalikes are noise
+  if (!top) {
+    view.innerHTML = `<section class="sr"><p class="sr-eyebrow">Results for “${esc(q)}”</p><p class="sr-none">No artists found. Check the spelling or try a shorter name.</p></section>`;
+    return;
+  }
+  const st = store[top.artistId], graded = st?.tiers ? TIERS.reduce((n, t) => n + (st.tiers.songs?.[t]?.length || 0), 0) : 0;
+  view.innerHTML = `<section class="sr"><p class="sr-eyebrow">Results for “${esc(q)}”</p>
+    <a class="sr-top" href="#/artist/${top.artistId}">
+      <img class="sr-art" src="${esc(cover[top.artistId])}" alt="">
+      <div><span class="sr-kicker">Top result</span><h1>${esc(top.artistName)}</h1>
+        <p>${esc(top.primaryGenreName || 'Artist')}${graded ? ` · ${graded} song${graded === 1 ? '' : 's'} graded` : ''}</p>
+        <span class="sr-go">${graded ? 'Keep ranking' : 'Start ranking'}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></span></div>
+    </a>
+    ${rest.length ? `<h2>Other artists</h2><ul class="sr-list">${rest.map(a => `<li><a href="#/artist/${a.artistId}">
+      <img src="${esc(art(cover[a.artistId], 120))}" alt="" loading="lazy">
+      <div><b>${esc(a.artistName)}</b><span>${esc(a.primaryGenreName || 'Artist')}</span></div>
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a></li>`).join('')}</ul>` : ''}
+  </section>`;
+  artistPhoto(top.artistName).then(u => { const im = view.querySelector('.sr-top .sr-art'); if (u && im) { im.onerror = () => { im.onerror = null; im.src = cover[top.artistId]; }; im.src = u; } });
+  // Fill the page with what matters: the best match's full albums, newest first, each linking to its page.
+  try {
+    const { albums } = await getDiscography(top.artistId);
+    const full = albums.filter(x => x.kind === 'album').sort((x, y) => (y.firstDate || '').localeCompare(x.firstDate || '')).slice(0, 12);
+    const sec = view.querySelector('.sr');
+    if (full.length && sec && view.querySelector('.sr-top')?.getAttribute('href') === `#/artist/${top.artistId}`) {
+      const box = document.createElement('div');
+      box.innerHTML = `<h2>Albums</h2><div class="sr-albums">${full.map(x => `<a href="#/album/${top.artistId}/${x.collectionId}"><img loading="lazy" src="${esc(art(x.artworkUrl100, 300))}" alt=""><b>${esc(x.collectionName.replace(/ - (Single|EP)$/i, ''))}</b><span>${year(x.firstDate || x.releaseDate)}</span></a>`).join('')}</div>`;
+      sec.querySelector('.sr-top').after(...box.childNodes);
+    }
+  } catch {}
 }
 
 const toggles = st => `<div class="toggles">
@@ -291,7 +836,7 @@ async function artistPage(id, tab = 'albums', sub) {
   const main = scopeOf(st, disco);
   const unit = st.withSingles ? 'releases' : 'albums';
   const latest = main.at(-1);
-  st.name = artist.artistName; st.art = art(latest?.artworkUrl100, 300); save();
+  st.name = artist.artistName; st.art = art(latest?.artworkUrl100, 300); st.seen = Date.now(); save();
   const lists = await tracksFor(main);
   lists.flat().forEach(t => migrate(st, 'songs', t, t.trackId, songKey(t)));
   const ratings = main.map((a, i) => albumRating(st, a, lists[i]));
@@ -300,50 +845,55 @@ async function artistPage(id, tab = 'albums', sub) {
   const nextUp = main.find((a, i) => !ratings[i].done);
 
   const nextHref = nextUp ? `#/album/${id}/${nextUp.collectionId}` : `#/artist/${id}/rank`;
-  view.innerHTML = `
-    <section class="bento artist-bento">
-      <a class="tile b-cover" href="#/album/${id}/${latest.collectionId}"><img src="${esc(art(latest.artworkUrl100, 600))}" alt=""></a>
-      <div class="tile b-title">
-        <div class="eyebrow">Artist</div>
+  const nextLabel = nextUp ? (done ? 'Continue with ' : 'Start with ') + nextUp.collectionName.replace(/ - (Single|EP)$/i, '') : 'See your ranking';
+  view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art((nextUp || latest)?.artworkUrl100, 300))}')"></div>
+    <div class="panel artist-page">
+      <header class="ap-hero">
+        <img class="ap-art" src="${esc(art((nextUp || latest)?.artworkUrl100, 400))}" alt="">
+        <a class="eyebrow" href="#/">← Collection</a>
         <h1>${esc(artist.artistName)}</h1>
-        <dl class="facts"><div><dt>${unit}</dt><dd>${main.length}</dd></div><div><dt>Latest</dt><dd><a href="#/album/${id}/${latest.collectionId}">${esc(latest.collectionName)}</a></dd></div><div><dt>Since</dt><dd>${year(main[0]?.firstDate)}</dd></div></dl>
-      </div>
-      <div class="tile b-progress"><div class="eyebrow">Fully rated</div><div class="num">${done}<span>/${main.length}</span></div><div class="bar"><div style="width:${pct}%"></div></div></div>
-      <div class="tile b-settings"><div class="eyebrow">Show</div>${toggles(st)}</div>
-      <a class="tile b-next" href="${nextHref}"><span class="eyebrow">${nextUp ? (done ? 'Continue with' : 'Start with') : 'All rated'}</span><b>${nextUp ? esc(nextUp.collectionName) : 'See your ranking'}</b><span class="arrow">→</span></a>
-    </section>
-    <div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
+        <p class="ap-sub">${done} of ${main.length} ${unit} fully rated</p>
+        <div class="bar"><div style="width:${pct}%"></div></div>
+        <div class="ap-actions">
+          <a class="ap-primary" href="${nextHref}">${esc(nextLabel)} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a>
+          <details class="opts pop"><summary>Options</summary><div class="pop-body">${toggles(st)}</div></details>
+        </div>
+      </header>
+      <nav class="tabs seg">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
+      <div id="chips" class="chips"></div>
+      <div id="tab"></div>
+    </div>`;
   wireToggles(st, () => artistPage(id, tab, sub));
   view.querySelector('.tabs').onclick = e => { const t = e.target.dataset.tab; if (t) location.hash = `#/artist/${id}/${t}`; };
+  artistPhoto(artist.artistName).then(u => { const im = view.querySelector('.ap-art'); if (u && im) { im.onerror = () => { im.onerror = null; }; im.src = u; } });
   const el = $('#tab');
+  const tierFor = a => { const i = main.indexOf(a); return i >= 0 ? ratings[i].final : tierOf(st, 'albums', albumKey(a)); };
 
   if (tab === 'albums') {
     const kind = sub || 'album';
-    const list = albums.filter(a => a.kind === kind).reverse(); // newest first
     const counts = Object.fromEntries(KINDS.map(([k]) => [k, albums.filter(a => a.kind === k).length]));
-    el.innerHTML = `<div class="chips">${KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
-        `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('')}</div>
-      <div class="grid">${list.map(a => {
-        const i = main.indexOf(a), r = i >= 0 ? ratings[i] : { final: tierOf(st, 'albums', albumKey(a)) };
-        return `<a class="card" href="#/album/${id}/${a.collectionId}">${r.final ? `<span class="badge t-${r.final}">${r.final}</span>` : ''}
-          <img loading="lazy" src="${esc(art(a.artworkUrl100, 400))}" alt=""><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div>
-          <div class="s">${year(a.firstDate)} · ${a.trackCount} tracks${r.rated != null && r.rated < r.total && r.rated ? ` · ${r.rated}/${r.total} rated` : ''}</div></a>`;
-      }).join('') || '<p class="muted">Nothing here.</p>'}</div>`;
-  }
+    $('#chips').innerHTML = KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
+      `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('');
+    const shown = albums.filter(a => a.kind === kind);
+    el.innerHTML = shown.length ? `<div class="grid">${shown.map(a => { const t = tierFor(a); return `<a class="card" href="#/album/${id}/${a.collectionId}"><figure>
+      <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div><div class="s">${year(a.firstDate || a.releaseDate)}</div></div>${t ? `<span class="badge2 t-${t}">${t}</span>` : ''}</div></a>`; }).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
+    bgSet(null, 'ambient');
+  } else bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierFor(a))), 'ambient');
 
   if (tab === 'rank') {
     const ranked = rankAlbums(st, main, lists);
     snapshot(st, ranked);
     const unrated = main.filter(a => !ranked.some(r => r.a === a));
-    el.innerHTML = `<div class="tools"><button id="share">Copy ranking as text</button></div>
+    el.innerHTML = `<div class="tools"><button id="share">Copy ranking as text</button> <button id="img">Save as image</button></div>
       <p class="muted">Ranked automatically from your song ratings. Open an album to override its rating.</p>
       ${ranked.length ? `<div class="tile"><ol class="rlist">${ranked.map((r, i) => `<li>
         <span class="rk">${i + 1}</span><img src="${esc(art(r.a.artworkUrl100, 100))}" alt="">
         <a href="#/album/${id}/${r.a.collectionId}"><div>${esc(r.a.collectionName)}</div>
           <div class="s muted">${year(r.a.firstDate)} · ${r.mine ? `your call (auto ${r.auto || '–'})` : `auto · ${r.rated}/${r.total} songs`}</div></a>
         <span class="badge2 t-${r.final}">${r.final}</span></li>`).join('')}</ol></div>` : '<p class="muted">Rate some songs to see your ranking.</p>'}
-      ${unrated.length ? `<h2>Not rated yet</h2><div class="grid small-grid">${unrated.map(a => `<a class="card" href="#/album/${id}/${a.collectionId}">
-        <img loading="lazy" src="${esc(art(a.artworkUrl100, 200))}" alt=""><div class="t">${esc(a.collectionName)}</div></a>`).join('')}</div>` : ''}`;
+      ${unrated.length ? `<h2>Not rated yet</h2><div class="grid small-grid">${unrated.map(a => `<a class="card" href="#/album/${id}/${a.collectionId}"><figure>
+        <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div class="t">${esc(a.collectionName)}</div></div></a>`).join('')}</div>` : ''}`;
+    $('#img').onclick = () => tierImage(`${artist.artistName}: album ranking`, `${ranked.length} albums ranked`, TIERS.map(T => ({ tier: T, items: ranked.filter(r => r.final === T).map(r => ({ label: r.a.collectionName, img: r.a.artworkUrl100 })) })).filter(r => r.items.length), `${artist.artistName}-albums.png`);
     $('#share').onclick = () => copyText(`My ${artist.artistName} album ranking\n` + ranked.map((r, i) => `${i + 1}. ${r.a.collectionName} (${r.final})`).join('\n'));
   }
 
@@ -352,11 +902,12 @@ async function artistPage(id, tab = 'albums', sub) {
     main.forEach((a, i) => lists[i].forEach(t => { const k = songKey(t); if (!albumOf.has(k)) { albumOf.set(k, a); songs.push(t); } }));
     const rated = songs.filter(t => tierOf(st, 'songs', songKey(t)));
     const byTier = TIERS.map(T => [T, rated.filter(t => tierOf(st, 'songs', songKey(t)) === T)]).filter(([, xs]) => xs.length);
-    el.innerHTML = `<div class="tools"><button id="share">Copy as tier list</button></div>
+    el.innerHTML = `<div class="tools"><button id="share">Copy as tier list</button> <button id="img">Save as image</button></div>
       <p class="muted">${rated.length} of ${songs.length} songs rated, grouped by tier. Tap a song to change its rating.</p>
       ${byTier.map(([T, xs]) => `<div class="tile tier-tile"><div class="tile-head"><h2 class="tierhead"><span class="badge2 t-${T}">${T}</span></h2><span class="eyebrow">${xs.length} songs</span></div>
         <ul class="list">${xs.map(t => songRow(t, st, '', albumOf.get(songKey(t)).collectionName)).join('')}</ul></div>`).join('') || '<p class="muted">No songs rated yet.</p>'}`;
     el.querySelectorAll('.list').forEach(ul => wireSongRows(ul, songs, st));
+    $('#img').onclick = () => tierImage(`${artist.artistName}: song ranking`, `${rated.length} songs graded`, byTier.map(([T, xs]) => ({ tier: T, items: xs.map(t => ({ label: t.trackName })) })), `${artist.artistName}-songs.png`);
     $('#share').onclick = () => copyText(`My ${artist.artistName} songs\n` + byTier.map(([T, xs]) => `${T}: ${xs.map(t => t.trackName).join(', ')}`).join('\n'));
   }
 
@@ -415,7 +966,7 @@ function wireArc(el) {
   box.addEventListener('click', e => { const h = e.target.closest('.hit'); if (h) location.hash = h.dataset.href; });
 }
 
-async function albumPage(artistId, cid) {
+async function albumPage(artistId, cid, resume) {
   view.innerHTML = `<p class="muted">Loading album…</p>`;
   const [disco, tracks] = await Promise.all([getDiscography(artistId), getTracks(cid)]);
   const { albums } = disco;
@@ -436,9 +987,10 @@ async function albumPage(artistId, cid) {
 
   const editionChips = new Set(editions.map(e => e.trackCount)).size > 1
     ? `<div class="chips">${[...new Map(editions.map(e => [e.trackCount, e])).values()].map((e, n) => `<a class="chipf ${e.trackCount === album.trackCount ? 'on' : ''}" href="#/album/${artistId}/${e.collectionId}">${edLabel(e, n)}</a>`).join('')}</div>` : '';
-  view.innerHTML = `
+  bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierOf(st, 'albums', albumKey(a)))), 'ambient');
+  view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art(album.artworkUrl100, 300))}')"></div><div class="panel">
     <div class="nav"><a href="#/artist/${artistId}">← ${esc(album.artistName)}</a>
-      <span>${prev ? `<a href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
+      <span>${prev ? `<a data-nav="prev" href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a data-nav="next" href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
     <section class="bento album-bento">
       <div class="tile b-cover"><img src="${esc(art(album.artworkUrl100, 600))}" alt=""></div>
       <div class="tile b-title">
@@ -450,26 +1002,39 @@ async function albumPage(artistId, cid) {
       <div class="tile b-score" id="verdict"></div>
       <div class="tile b-progress" id="progress"></div>
       <div class="tile b-listen"><div class="eyebrow">Listen on</div>${listenLinks(album.artistName, album.collectionName, album.collectionViewUrl).replace('<span class="muted">Listen on</span>', '')}</div>
-      <div class="tile b-tracks"><div class="tile-head"><h2>Tracks</h2><span class="eyebrow">Tap to rate</span></div>
+    </section>
+    <div class="album-rest">
+      <div class="tile b-tracks"><div class="tile-head"><h2>Tracks</h2><span class="tile-tools"><button type="button" class="pill" data-act="qr">Quick rate</button><button type="button" class="pill" data-act="h2h">Head to head</button></span></div>
         <ul class="list">${tracks.map((t, n) => songRow(t, st, String(n + 1).padStart(2, '0'))).join('')}</ul></div>
       ${next ? `<a class="tile b-next" href="#/album/${artistId}/${next.collectionId}"><span class="eyebrow">Next album</span><b>${esc(next.collectionName)}</b><span class="arrow">→</span></a>`
         : `<a class="tile b-next" href="#/artist/${artistId}/rank"><span class="eyebrow">That's the latest</span><b>See your ranking</b><span class="arrow">→</span></a>`}
-    </section>`;
+    </div></div>`;
 
   const renderVerdict = () => {
     const r = albumRating(st, album, tracks);
-    $('#verdict').innerHTML = `
-      <div class="eyebrow">${r.mine ? 'Your call' : 'Album rating · auto'}</div>
-      <div class="score ${r.final ? 't-' + r.final : ''}">${r.final || '–'}</div>
-      <div class="small muted">${r.mine ? `Songs average ${r.auto || '–'}. Tap your pick again to undo.` : r.auto ? `Average of ${r.rated} rated songs. Disagree? Pick one:` : 'Rate songs to get a rating.'}</div>
-      ${tierBtns(st, 'albums', ak)}`;
+    // Nothing to show until there is a grade: no giant empty dash, just a quiet prompt.
+    $('#verdict').classList.toggle('empty', !r.final);
+    $('#verdict').innerHTML = r.final ? `
+      <div class="eyebrow">${r.mine ? 'Your grade' : 'Album grade · from your songs'}</div>
+      <div class="score t-${r.final}">${r.final}</div>
+      <div class="small muted">${r.mine ? `Songs average ${r.auto || '–'}.` : `Average of ${r.rated} rated song${r.rated === 1 ? '' : 's'}.`}</div>
+      <details class="override"><summary>${r.mine ? 'Change grade' : 'Disagree? Set your own'}</summary>${tierBtns(st, 'albums', ak)}</details>`
+      : `<div class="small muted">Grade songs below and the album grade appears here.</div>`;
     const pct = r.total ? Math.round(r.rated / r.total * 100) : 0;
     $('#progress').innerHTML = `<div class="eyebrow">Rated</div>
       <div class="num">${r.rated}<span>/${r.total}</span></div>
       <div class="bar"><div style="width:${pct}%"></div></div>`;
   };
   renderVerdict();
-  wireSongRows($('.list'), tracks, st, renderVerdict);
+  const afterGrade = () => { prefs.last = { artistId, cid: album.collectionId, name: album.collectionName }; save(); renderVerdict(); };
+  const refresh = () => albumPage(artistId, cid);
+  wireSongRows($('.list'), tracks, st, afterGrade);
+  view.querySelector('[data-act=qr]').onclick = () => quickRate({ tracks, st, artistId, album, onDone: refresh });
+  view.querySelector('[data-act=h2h]').onclick = () => headToHead({ tracks, st, artistId, album, onDone: refresh });
+  if (resume === 'resume') {
+    const row = [...view.querySelectorAll('.list .row')].find(r => !r.querySelector('.tbadge[class*="t-"]'));
+    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); }
+  }
   wireTierBtns($('#verdict'), st, renderVerdict);
 }
 
@@ -519,9 +1084,10 @@ function copyText(t) {
 
 // ---------- search suggestions ----------
 // Debounced artist lookups as you type; results are memoized per query and stale replies are dropped.
-const q = $('#q'), sug = $('#suggest');
 const sugCache = new Map();
-let sugTimer, sugSeq = 0, sugItems = [], sugOn = -1;
+let sugTimer, sugSeq = 0;
+function attachSuggest(form, q, sug) {
+let sugItems = [], sugOn = -1;
 function hideSuggest() { sug.hidden = true; q.setAttribute('aria-expanded', 'false'); sugOn = -1; }
 function renderSuggest(term, results) {
   sugItems = results.map(a => ({ href: `#/artist/${a.artistId}`, name: a.artistName, genre: a.primaryGenreName || '' }));
@@ -546,14 +1112,22 @@ q.addEventListener('input', () => {
   if (term.length < 2) { hideSuggest(); return; }
   const key = term.toLowerCase();
   if (sugCache.has(key)) { renderSuggest(term, sugCache.get(key)); return; }
+  // Show a placeholder right away so typing never looks dead, then fill it in (or say it failed).
+  sug.innerHTML = '<li class="all" role="presentation">Searching…</li>'; sugItems = []; sug.hidden = false;
+  const seq = ++sugSeq;
   sugTimer = setTimeout(async () => {
-    const seq = ++sugSeq;
     try {
-      const d = await itunes('search', { term, entity: 'musicArtist', limit: 6 });
-      sugCache.set(key, d.results);
-      if (seq === sugSeq && q.value.trim() === term && document.activeElement === q) renderSuggest(term, d.results);
-    } catch {}
-  }, 250);
+      // Rank by how many of the catalog's album hits belong to each artist, so "kend" offers
+      // Kendrick Lamar before obscure lookalikes.
+      const [d, al] = await Promise.all([itunes('search', { term, entity: 'musicArtist', limit: 20 }), itunes('search', { term, entity: 'album', limit: 50 }).catch(() => ({ results: [] }))]);
+      const pop = {}; al.results.forEach(x => { if (x.artistId) pop[x.artistId] = (pop[x.artistId] || 0) + 1; });
+      const ranked = d.results.map((a, i) => ({ a, s: (pop[a.artistId] || 0) * 10 - i * .1 })).sort((x, y) => y.s - x.s).slice(0, 6).map(x => x.a);
+      sugCache.set(key, ranked);
+      if (seq === sugSeq && q.value.trim() === term) renderSuggest(term, ranked);
+    } catch {
+      if (seq === sugSeq) { sug.innerHTML = '<li class="all" role="presentation">Couldn’t reach the catalog. Press Enter to search anyway.</li>'; sug.hidden = false; }
+    }
+  }, 200);
 });
 q.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
@@ -561,25 +1135,71 @@ q.addEventListener('keydown', e => {
   else if (e.key === 'Escape') hideSuggest();
   else if (e.key === 'Enter' && !sug.hidden && sugOn >= 0) { e.preventDefault(); pickSuggest(sugOn); }
 });
+// Hover or focus with nothing typed: offer recent searches.
+function showRecent() {
+  if (q.value.trim().length >= 2) return;
+  const rs = (prefs.recent || []).slice(0, 6); if (!rs.length) return;
+  sugItems = rs.map(t => ({ href: `#/search/${encodeURIComponent(t)}`, name: t }));
+  sug.innerHTML = '<li class="all" role="presentation">Recent searches</li>' + rs.map((t, i) => `<li role="option" data-i="${i}"><div>${esc(t)}</div></li>`).join('');
+  sugOn = -1; sug.hidden = false; q.setAttribute('aria-expanded', 'true');
+}
+form.addEventListener('mouseenter', showRecent);
+form.addEventListener('mouseleave', () => { if (document.activeElement !== q && q.value.trim().length < 2) hideSuggest(); });
+q.addEventListener('focus', showRecent);
 q.addEventListener('blur', () => setTimeout(hideSuggest, 100));
 q.addEventListener('focus', () => { if (sugItems.length && q.value.trim().length >= 2 && sugCache.has(q.value.trim().toLowerCase())) renderSuggest(q.value.trim(), sugCache.get(q.value.trim().toLowerCase())); });
 sug.addEventListener('mousedown', e => e.preventDefault()); // keep focus so the click lands
 sug.addEventListener('click', e => { const li = e.target.closest('li'); if (li) pickSuggest(+li.dataset.i); });
 sug.addEventListener('mousemove', e => { const li = e.target.closest('li'); if (li && +li.dataset.i !== sugOn) { sugOn = +li.dataset.i; sug.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', i === sugOn)); } });
+form.onsubmit = e => { e.preventDefault(); clearTimeout(sugTimer); sugSeq++; hideSuggest(); location.hash = `#/search/${encodeURIComponent(q.value.trim())}`; };
+}
+attachSuggest($('#searchForm'), $('#q'), $('#suggest'));
 
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
-  closeSheet(); hideSuggest();
+  document.body.classList.toggle('calm', prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches);
+  closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
+  document.body.classList.toggle('is-home', !['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
+  $('#bg').inert = !document.body.classList.contains('is-home'); // the gallery belongs to the home screen: never reachable from any other page
+  document.body.classList.toggle('on-artist', kind === 'artist');
+  document.body.classList.toggle('on-search', ['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
+  if (!['artist', 'search', 'album', 'stats', 'compare', 'u'].includes(kind)) document.body.classList.add('explore');
+  const render = async () => {
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
-    else if (kind === 'album') await albumPage(a, b);
+    else if (kind === 'album') await albumPage(a, b, c);
+    else if (kind === 'stats') statsPage();
+    else if (kind === 'compare') comparePage(a, b);
+    else if (kind === 'u') await profilePage(a);
     else home();
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
+  };
+  // Shared-element morph: the clicked cover flies into the next page's hero. Falls back to a plain swap
+  // when View Transitions are unavailable or motion is reduced; capped so a slow network never freezes the screen.
+  const calmNow = prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (document.startViewTransition && !calmNow) {
+    const tag = () => { const h = document.querySelector('.b-cover img, .ap-art, .sr-top .sr-art'); if (h) h.style.viewTransitionName = 'cover'; };
+    const t = document.startViewTransition(async () => { await Promise.race([render().then(tag), new Promise(r => setTimeout(r, 1000))]); });
+    try { await t.finished; } catch {}
+    document.querySelectorAll('[style*="view-transition-name"]').forEach(x => x.style.viewTransitionName = '');
+  } else await render();
   window.scrollTo(0, 0);
 }
-$('#searchForm').onsubmit = e => { e.preventDefault(); clearTimeout(sugTimer); sugSeq++; hideSuggest(); location.hash = `#/search/${encodeURIComponent($('#q').value.trim())}`; };
+document.addEventListener('click', e => {
+  const img = e.target.closest('.card, .sr-albums a, .hp-covers a, .sr-top')?.querySelector('img');
+  if (!img) return;
+  document.querySelectorAll('[style*="view-transition-name"]').forEach(x => x.style.viewTransitionName = '');
+  img.style.viewTransitionName = 'cover';
+}, true);
 $('#home').onclick = e => { e.preventDefault(); location.hash = ''; };
+let navs = 0; addEventListener('hashchange', () => navs++);
+// A press on the empty frosted backdrop beside a page closes it: back where you came from, else home.
+document.addEventListener('click', e => {
+  const b = document.body.classList; if (b.contains('is-home') || b.contains('modal-open') || e.defaultPrevented) return;
+  const t = e.target; if (!(t === document.body || t === document.documentElement || t === view || t.id === 'bg' || t.classList?.contains('overlay'))) return;
+  navs > 0 ? history.back() : (location.hash = '');
+});
 addEventListener('hashchange', route);
 route();
