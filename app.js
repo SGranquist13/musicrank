@@ -348,7 +348,12 @@ const rail = (() => {
     hide() { el.classList.remove('on', 'live'); seek = null; },
   };
 })();
-function mountGallery(root, items, onPick) {
+// Albums you've hidden from the gallery (kept in prefs, so backups carry them). Keyed by artist + base title,
+// so every edition of an album goes together.
+const hideKey = it => it.artistId + '|' + baseTitle(it.name);
+const isHidden = it => !!prefs.hidden?.[hideKey(it)];
+function mountGallery(root, all, onPick) {
+  let items = all.filter(x => !isHidden(x));
   root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
   const stage = root.children[0], glow = root.children[1];
   // The field repeats the whole collection as a G x GR block, so every album shows once per block
@@ -363,6 +368,8 @@ function mountGallery(root, items, onPick) {
   let touched = -1e9; const poke = () => { touched = performance.now(); };
   // Look-and-feel variants (1 mosaic, 2 depth, 3 float, 4 breathe). Every one keeps a fixed gutter between
   // tiles so nothing ever overlaps; there is no cursor spotlight.
+  // Classic only: a soft size nudge by grade. Base scale tops out at .92, so even an S (x1.1) stays inside its cell's gutter.
+  const TIER_SIZE = { S: 1.1, A: 1.05, B: 1, C: .95, D: .9, F: .86 };
   const SMALL = 6; // only genuinely tiny sets (1-5 covers) get a finite centered layout instead of an endless tiling
   const galPick = () => { const v = parseInt(new URLSearchParams(location.search).get('gallery') ?? prefs.galv ?? 0, 10); return Number.isFinite(v) ? Math.min(6, Math.max(0, v)) : 0; };
   let variant = galPick(); // 0 Classic (default), 1 Mosaic, 2 Depth, 3 Float, 4 Breathe
@@ -426,7 +433,7 @@ function mountGallery(root, items, onPick) {
       const m = Math.max(5, Math.min(14, Math.floor((H - 300) / 33)));
       groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
     }
-    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', '230px');
+    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? '290px' : '230px');
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
@@ -437,7 +444,7 @@ function mountGallery(root, items, onPick) {
         const url = esc(art(it.img, 300));
         b.style.setProperty('--cv', `url("${url}")`);
         if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
-        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img alt="" src="${url}"><span class="rec-t">${esc(it.name)}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
+        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img class="rec-chip" alt="" src="${url}"><span class="rec-t"><b>${esc(it.name)}</b><i>${esc(it.artist)}</i></span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);
       }
       inner.appendChild(row);
@@ -456,7 +463,15 @@ function mountGallery(root, items, onPick) {
   }
   shelf.addEventListener('pointerover', e => { const r = e.target.closest('.rec'); if (r && !r.contains(e.relatedTarget)) aim(r); });
   shelf.addEventListener('focusin', e => { const r = e.target.closest('.rec'); if (r) aim(r); });
-  shelf.addEventListener('click', e => { const b = e.target.closest('.rec'); if (b && shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face')); });
+  const noHover = matchMedia('(hover: none)');
+  const unpull = () => shelf.querySelectorAll('.rec.on').forEach(r => r.classList.remove('on'));
+  shelf.addEventListener('click', e => {
+    const b = e.target.closest('.rec');
+    if (!b) { unpull(); return; }
+    // Touch has no hover: the first tap pulls the record out, the second opens it.
+    if (noHover.matches && !b.classList.contains('on')) { unpull(); aim(b); b.classList.add('on'); return; }
+    if (shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face'));
+  });
   function frame() {
     if (!root.isConnected) return;
     const still = calm(), now = performance.now(), idle = now - touched;
@@ -485,7 +500,7 @@ function mountGallery(root, items, onPick) {
           if (inF) { s.role = k === ax && rr === ay ? 'feature' : 'void'; s.big = s.role === 'feature'; }
           s.sc = 1; s.jx = s.jy = 0; s.depth = s.big ? 2 : 1;
         } else if (variant === 0) {
-          s.sc = .84 + r3 * .16; s.jx = (r1 - .5) * 12; s.jy = (r2 - .5) * 12; s.depth = 1;
+          s.sc = .8 + r3 * .12; s.jx = (r1 - .5) * 12; s.jy = (r2 - .5) * 12; s.depth = 1;
           s.coff = rnd(k, 0, 11) * cell * .5; // whole columns sit at different heights: a staggered wall that can never collide
         } else if (variant === 2) {
           s.depth = r3 < .34 ? 0 : r3 < .68 ? 1 : 2; s.sc = [.62, .8, 1][s.depth];
@@ -503,7 +518,7 @@ function mountGallery(root, items, onPick) {
       if (s.role === 'void') continue;
       const stag = variant <= 1 ? 0 : (mod(rr, 2) ? cell / 2 : 0);
       let x = sx + stag + s.jx, y = sy + s.jy + (variant === 0 ? s.coff : 0);
-      let sz = (s.big ? 2 * cell - 34 : T) * s.sc, cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
+      let sz = (s.big ? 2 * cell - 34 : T) * s.sc * (variant === 0 ? TIER_SIZE[s.item?.tier] || 1 : 1), cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
       if (!still) {
         if (variant === 3) cy += Math.sin(now / 1200 + s.ph) * 3;
         if (variant === 4) sz *= .94 + .06 * Math.sin(now / 1700 + (k + rr) * .55);
@@ -540,7 +555,7 @@ function mountGallery(root, items, onPick) {
   root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
   new ResizeObserver(build).observe(root);
   build(); frame();
-  return { variant: () => variant, style(n) { variant = n; shelfSig = ''; build(); }, set(list) { items = list; ver++; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
+  return { variant: () => variant, style(n) { variant = n; shelfSig = ''; build(); }, refresh() { this.set(all); }, set(list) { all = list; items = list.filter(x => !isHidden(x)); ver++; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
 }
 // Everything behind an open modal is inert: no clicks, no focus, no screen-reader reach.
 function inertBg(on, keep) { [...document.body.children].forEach(n => { if (n === keep || n.matches('script,.toast')) return; n.toggleAttribute('inert', on); }); }
@@ -550,12 +565,16 @@ function openFocus(it, from) {
   const o = document.createElement('div'); o.className = 'g-focus'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', it.name);
   o.innerHTML = `<div class="gf-scrim"></div><figure><img src="${esc(art(it.img, 600))}" alt=""></figure>
     <div class="gf-cap"><h3></h3><p>${it.tier ? `<span class="badge t-${it.tier}">${it.tier}</span> ` : ''}${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
-    <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button">Close</button></div></div>`;
+    <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button" data-hide>Hide from gallery</button><button type="button" data-close>Close</button></div></div>`;
   document.body.appendChild(o); inertBg(true, o);
   const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); inertBg(false); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
   const esc_ = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', esc_);
-  o.querySelector('.gf-scrim').onclick = o.querySelector('button').onclick = close;
+  o.querySelector('.gf-scrim').onclick = o.querySelector('[data-close]').onclick = close;
+  o.querySelector('[data-hide]').onclick = () => {
+    (prefs.hidden ||= {})[hideKey(it)] = { n: it.name, a: it.artist }; save(); bg?.refresh(); close();
+    toast(`Hidden “${it.name}”`, { label: 'Undo', fn: () => { delete prefs.hidden[hideKey(it)]; save(); bg?.refresh(); home(); } });
+  };
   o.querySelectorAll('a').forEach(a => a.onclick = () => { inertBg(false); o.remove(); document.removeEventListener('keydown', esc_); });
   requestAnimationFrame(() => {
     o.classList.add('on');
@@ -685,6 +704,7 @@ function homePanel(mine) {
         <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
         : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
             <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}</section>
+      ${Object.keys(prefs.hidden || {}).length ? `<section class="hp-card"><h2>Hidden from gallery</h2><ul class="hp-hidden">${Object.entries(prefs.hidden).map(([k, v]) => `<li><span><b>${esc(v.n)}</b>${esc(v.a)}</span><button type="button" data-unhide="${esc(k)}">Show again</button></li>`).join('')}</ul></section>` : ''}
       ${prefs.last ? `<a class="hp-resume" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume"><span>Resume</span><b>${esc(prefs.last.name)}</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a>` : ''}
       <div class="hp-tools"><a href="#/stats">Stats</a><a href="#/compare">Compare artists</a><button type="button" data-tool="share">Share profile</button><button type="button" data-tool="export">Export backup</button><button type="button" data-tool="import">Import backup</button><input type="file" accept="application/json,.json" data-tool="importfile" hidden></div>
       <p class="hp-foot"><label class="switch"><input type="checkbox" data-calm ${(prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'checked' : ''}><span></span>Reduce motion</label></p>
@@ -757,6 +777,7 @@ function wirePanel(startOpen) {
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
   panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); document.body.classList.toggle('calm', e.target.checked); };
   wireTools(panel);
+  panel.querySelectorAll('[data-unhide]').forEach(b => b.onclick = () => { delete prefs.hidden[b.dataset.unhide]; save(); bg?.refresh(); home(); });
   const hs = view.querySelector('.hero-search'); if (hs) attachSuggest(hs, hs.querySelector('input'), hs.querySelector('.suggest'));
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
