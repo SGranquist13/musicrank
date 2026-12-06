@@ -445,8 +445,15 @@ function home() {
   const shown = () => gradeFilter ? mine.filter(x => x.tier === gradeFilter) : mine;
   const counts = Object.fromEntries(TIERS.map(t => [t, mine.filter(x => x.tier === t).length]));
   view.innerHTML = `<section class="overlay home-ui">
-    <div class="home-title"><h1>${mine.length ? 'Your collection' : 'Start your collection'}</h1>
-      <p>${mine.length ? `${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.` : 'Search an artist, grade their songs, and your albums land here.'}</p></div>
+    ${mine.length ? `<div class="home-title"><h1>Your collection</h1>
+      <p>${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.</p></div>` : `<div class="hero">
+      <span class="hero-kick">MusicRank</span>
+      <h1>Rank every song.<br><em>Own every album.</em></h1>
+      <p>Grade an artist's songs from S to F and watch their albums sort themselves.</p>
+      <form class="hero-search" role="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+        <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
+        <ul class="suggest" role="listbox" hidden></ul></form>
+      <div class="hero-chips">${SUGGESTED.slice(0, 5).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></div>`}
     ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
   </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
   ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
@@ -484,11 +491,11 @@ function homePanel(mine) {
       </form>
       <div class="hp-chips"><span>${searches.length ? 'Recent' : 'Try'}</span>${(searches.length ? searches : SUGGESTED).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
 
-      <section class="hp-card"><h2>Recent artists</h2>
-      ${recent.length ? `<div class="hp-row">${recent.map(a => `<a class="hp-artist" href="#/artist/${a.id}">
+      ${recent.length ? `<section class="hp-card"><h2>Recent artists</h2>
+      <div class="hp-row">${recent.map(a => `<a class="hp-artist" href="#/artist/${a.id}">
         <figure>${a.art ? `<img src="${esc(a.art)}" alt="" loading="lazy">` : ''}</figure>
-        <div class="t">${esc(a.name)}</div><div class="s">${a.n ? `${a.n} song${a.n === 1 ? '' : 's'} graded` : 'Not started'}</div></a>`).join('')}</div>`
-        : `<p class="hp-empty">Artists you open show up here so you can pick up where you left off.</p>`}</section>
+        <div class="t">${esc(a.name)}</div><div class="s">${a.n ? `${a.n} song${a.n === 1 ? '' : 's'} graded` : 'Not started'}</div></a>`).join('')}</div>
+      </section>` : ''}
 
       <section class="hp-card"><h2>Your rankings</h2>
       ${byTier.length ? byTier.map(([t, l]) => `<div class="hp-tier t-${t}"><span class="hp-glyph">${t}</span><div class="hp-covers">${l.map(x => `
@@ -562,6 +569,7 @@ function wirePanel(startOpen) {
   };
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
   panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); };
+  const hs = view.querySelector('.hero-search'); if (hs) attachSuggest(hs, hs.querySelector('input'), hs.querySelector('.suggest'));
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
   panel.querySelectorAll('[data-demo]').forEach(b => b.onclick = async () => {
@@ -591,11 +599,16 @@ async function search(q) {
   const norm = x => (x || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
   const want = norm(q);
   const list = d.results.filter(a => cover[a.artistId]);
-  // Best match: an exact name match wins, otherwise the catalog's own first pick.
-  const top = list.find(a => norm(a.artistName) === want) || list[0];
+  // Best match: how many of the catalog's album hits for this query belong to each artist is a good
+  // popularity signal ("kendrick" -> Kendrick Lamar, not an obscure exact "Kendrick"). Name match breaks ties.
+  const pop = {};
+  try { (await itunes('search', { term: q, entity: 'album', limit: 60 })).results.forEach(x => { if (x.artistId) pop[x.artistId] = (pop[x.artistId] || 0) + 1; }); } catch {}
+  const score = a => (pop[a.artistId] || 0) * 10 + (norm(a.artistName) === want ? 6 : norm(a.artistName).startsWith(want) ? 3 : 0);
+  list.sort((x, y) => score(y) - score(x));
+  const top = list[0];
   // With an exact match, lookalikes ("Post Malone Zombie", "FencePost Malone") are noise: keep only
   // names that are the query plus one word at most, and cap them. Otherwise show the catalog's runners-up.
-  const exact = top && norm(top.artistName) === want;
+  const exact = top && (norm(top.artistName) === want || (pop[top.artistId] || 0) >= 4);
   const words = x => (x || '').toLowerCase().replace(/&/g, 'and').split(/[^a-z0-9]+/).filter(Boolean);
   const qw = words(q);
   const near = a => { const w = words(a.artistName); return w.length <= qw.length + 1 && qw.every((t, i) => w[i] === t); };
@@ -662,10 +675,10 @@ async function artistPage(id, tab = 'albums', sub) {
 
   const nextHref = nextUp ? `#/album/${id}/${nextUp.collectionId}` : `#/artist/${id}/rank`;
   const nextLabel = nextUp ? (done ? 'Continue with ' : 'Start with ') + nextUp.collectionName.replace(/ - (Single|EP)$/i, '') : 'See your ranking';
-  view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art(latest?.artworkUrl100, 300))}')"></div>
+  view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art((nextUp || latest)?.artworkUrl100, 300))}')"></div>
     <div class="panel artist-page">
       <header class="ap-hero">
-        <img class="ap-art" src="${esc(art(latest?.artworkUrl100, 400))}" alt="">
+        <img class="ap-art" src="${esc(art((nextUp || latest)?.artworkUrl100, 400))}" alt="">
         <a class="eyebrow" href="#/">← Collection</a>
         <h1>${esc(artist.artistName)}</h1>
         <p class="ap-sub">${done} of ${main.length} ${unit} fully rated</p>
@@ -922,9 +935,13 @@ q.addEventListener('input', () => {
   const seq = ++sugSeq;
   sugTimer = setTimeout(async () => {
     try {
-      const d = await itunes('search', { term, entity: 'musicArtist', limit: 8 });
-      sugCache.set(key, d.results);
-      if (seq === sugSeq && q.value.trim() === term) renderSuggest(term, d.results);
+      // Rank by how many of the catalog's album hits belong to each artist, so "kend" offers
+      // Kendrick Lamar before obscure lookalikes.
+      const [d, al] = await Promise.all([itunes('search', { term, entity: 'musicArtist', limit: 20 }), itunes('search', { term, entity: 'album', limit: 50 }).catch(() => ({ results: [] }))]);
+      const pop = {}; al.results.forEach(x => { if (x.artistId) pop[x.artistId] = (pop[x.artistId] || 0) + 1; });
+      const ranked = d.results.map((a, i) => ({ a, s: (pop[a.artistId] || 0) * 10 - i * .1 })).sort((x, y) => y.s - x.s).slice(0, 6).map(x => x.a);
+      sugCache.set(key, ranked);
+      if (seq === sugSeq && q.value.trim() === term) renderSuggest(term, ranked);
     } catch {
       if (seq === sugSeq) { sug.innerHTML = '<li class="all" role="presentation">Couldn’t reach the catalog. Press Enter to search anyway.</li>'; sug.hidden = false; }
     }
