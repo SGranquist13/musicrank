@@ -275,9 +275,35 @@ async function galleryCovers() {
   if (own.length >= 24) return mix(own);
   return mix([...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId));
 }
+// The rail: a frosted scroll indicator on the right edge. The gallery owns it on the home screen and the
+// home panel owns it while open; each passes its position (0..1), visible share (0..1) and a seek handler.
+const rail = (() => {
+  if (typeof document === 'undefined') return { show() {}, hide() {} };
+  const el = document.createElement('div'); el.className = 'rail'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<div class="rail-track"><i class="rail-thumb"></i></div><span class="rail-label"></span>';
+  document.body.appendChild(el);
+  const track = el.firstChild, thumb = track.firstChild, label = el.lastChild;
+  let seek = null, held = false, live;
+  const at = e => { const b = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)); };
+  track.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); held = true; track.setPointerCapture(e.pointerId); el.classList.add('held'); seek?.(at(e)); });
+  track.addEventListener('pointermove', e => { if (held) seek?.(at(e)); });
+  const up = () => { held = false; el.classList.remove('held'); };
+  track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
+  return {
+    show(pos, size, text, onSeek, moving) {
+      seek = onSeek; el.classList.add('on');
+      size = Math.min(1, Math.max(.08, size));
+      thumb.style.height = (size * 100).toFixed(2) + '%';
+      thumb.style.top = (pos * (1 - size) * 100).toFixed(2) + '%';
+      label.textContent = text || ''; label.style.top = ((pos * (1 - size) + size / 2) * 100).toFixed(2) + '%';
+      if (moving) { el.classList.add('live'); clearTimeout(live); live = setTimeout(() => el.classList.remove('live'), 900); }
+    },
+    hide() { el.classList.remove('on', 'live'); seek = null; },
+  };
+})();
 function mountGallery(root, items, onPick) {
-  root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div><div class="g-bar" aria-hidden="true"><i></i></div>';
-  const stage = root.children[0], glow = root.children[1], bar = root.children[2], thumb = bar.firstChild;
+  root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
+  const stage = root.children[0], glow = root.children[1];
   // The field repeats the whole collection as a G x GR block, so every album shows once per block
   // and the side bar can say where in the collection you are.
   let G = 1, GR = 1;
@@ -322,18 +348,14 @@ function mountGallery(root, items, onPick) {
       s.el.style.opacity = (.25 + .75 * f).toFixed(3);
       s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(-nx * 13).toFixed(2)}deg) rotateX(${(ny * 8).toFixed(2)}deg)`;
     }
-    const span = GR * cell, f = Math.min(1, H / span);
-    thumb.style.height = (f * 100).toFixed(2) + '%';
-    thumb.style.top = (mod(-oy, span) / span * (1 - f) * 100).toFixed(2) + '%';
-    bar.classList.toggle('live', !!drag || Math.abs(vy) > .5);
+    if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
+      const span = GR * cell, pos = mod(-oy, span) / span, n = items.length;
+      const at = Math.min(n, Math.floor(pos * GR) * G + 1);
+      rail.show(pos, H / span, n ? `${at} of ${n}` : '', f => { oy = -f * span; vx = vy = 0; }, !!drag || Math.abs(vy) > .4);
+    } else if (!document.body.classList.contains('panel-open')) rail.hide();
     if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
     requestAnimationFrame(frame);
   }
-  // Drag or click the side bar to jump through the collection.
-  const seek = e => { const b = bar.getBoundingClientRect(); oy = -((e.clientY - b.top) / b.height) * GR * cell + H / 2; vx = vy = 0; };
-  bar.addEventListener('pointerdown', e => { e.stopPropagation(); bar.setPointerCapture(e.pointerId); bar.classList.add('held'); seek(e); });
-  bar.addEventListener('pointermove', e => { if (bar.hasPointerCapture(e.pointerId)) seek(e); });
-  bar.addEventListener('pointerup', () => bar.classList.remove('held'));
   root.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
   root.addEventListener('pointermove', e => {
     const b = root.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top;
@@ -438,28 +460,30 @@ function homePanel(mine) {
   const recent = recentArtists(), searches = prefs.recent || [];
   const byTier = TIERS.map(t => [t, mine.filter(x => x.tier === t)]).filter(([, l]) => l.length);
   return `<section class="home-panel" aria-label="Your home" aria-hidden="true">
+    <button type="button" class="hp-grab" aria-label="Back to gallery"></button>
+    <button type="button" class="hp-close" aria-label="Back to gallery"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>
     <div class="hp-inner">
-      <button type="button" class="hp-back"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 7.5 3-3 3 3"/></svg>Back to gallery</button>
-      <form class="search hp-search" role="search">
+      <header class="hp-head"><h1>${mine.length ? 'Your music' : 'Find your music'}</h1>
+        <p>${mine.length ? `${mine.length} album${mine.length === 1 ? '' : 's'} ranked across ${new Set(mine.map(x => x.artistId)).size} artist${new Set(mine.map(x => x.artistId)).size === 1 ? '' : 's'}` : 'Search an artist to start grading their songs'}</p></header>
+      <form class="hp-search" role="search">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
         <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
         <ul class="suggest" role="listbox" hidden></ul>
       </form>
-      <div class="hp-chips">${(searches.length ? searches : SUGGESTED).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
-      <p class="hp-note">${searches.length ? 'Recent searches' : 'Try one of these'}</p>
+      <div class="hp-chips"><span>${searches.length ? 'Recent' : 'Try'}</span>${(searches.length ? searches : SUGGESTED).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
 
-      <h2>Recent artists</h2>
+      <section class="hp-card"><h2>Recent artists</h2>
       ${recent.length ? `<div class="hp-row">${recent.map(a => `<a class="hp-artist" href="#/artist/${a.id}">
         <figure>${a.art ? `<img src="${esc(a.art)}" alt="" loading="lazy">` : ''}</figure>
         <div class="t">${esc(a.name)}</div><div class="s">${a.n ? `${a.n} song${a.n === 1 ? '' : 's'} graded` : 'Not started'}</div></a>`).join('')}</div>`
-        : `<p class="hp-empty">Artists you open show up here so you can pick up where you left off.</p>`}
+        : `<p class="hp-empty">Artists you open show up here so you can pick up where you left off.</p>`}</section>
 
-      <h2>Your rankings</h2>
-      ${byTier.length ? byTier.map(([t, l]) => `<div class="hp-tier t-${t}"><span class="badge">${t}</span><div class="hp-covers">${l.map(x => `
+      <section class="hp-card"><h2>Your rankings</h2>
+      ${byTier.length ? byTier.map(([t, l]) => `<div class="hp-tier t-${t}"><span class="hp-glyph">${t}</span><div class="hp-covers">${l.map(x => `
         <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
         : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
-            <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}
-      ${prefs.demo?.length ? `<p class="hp-note"><button type="button" class="hp-demo" data-demo="clear">Remove sample ratings</button></p>` : ''}
+            <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}</section>
+      ${prefs.demo?.length ? `<p class="hp-foot"><button type="button" class="hp-link" data-demo="clear">Remove sample ratings</button></p>` : ''}
     </div>
   </section>`;
 }
@@ -486,7 +510,7 @@ function clearDemo() { (prefs.demo || []).forEach(id => delete store[id]); delet
 let panelOff = null;
 function wirePanel(startOpen) {
   panelOff?.();
-  const panel = view.querySelector('.home-panel'), inner = panel.firstElementChild, hint = view.querySelector('.more-hint');
+  const panel = view.querySelector('.home-panel'), inner = panel.querySelector('.hp-inner'), hint = view.querySelector('.more-hint');
   const PULL = 700, BACK = 220;
   let pull = 0, up = 0, open = false, idle;
   const peek = f => panel.style.setProperty('--peek', f.toFixed(3));
@@ -496,7 +520,7 @@ function wirePanel(startOpen) {
     document.body.classList.toggle('panel-open', o);
     bgSet(null, o ? 'ambient' : 'explore');
     if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
-    if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); }
+    if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); requestAnimationFrame(() => railPanel(false)); }
   };
   const onWheel = e => {
     if (document.querySelector('.g-focus')) return;
@@ -515,7 +539,13 @@ function wirePanel(startOpen) {
   addEventListener('wheel', onWheel, { passive: true });
   addEventListener('keydown', onKey);
   hint.onclick = () => setOpen(true);
-  panel.querySelector('.hp-back').onclick = () => setOpen(false);
+  panel.querySelectorAll('.hp-grab, .hp-close').forEach(b => b.onclick = () => setOpen(false));
+  const railPanel = moving => {
+    const max = inner.scrollHeight - inner.clientHeight;
+    if (max < 4) return rail.hide();
+    rail.show(inner.scrollTop / max, inner.clientHeight / inner.scrollHeight, '', f => inner.scrollTop = f * max, moving);
+  };
+  inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
   panel.querySelectorAll('[data-demo]').forEach(b => b.onclick = async () => {
