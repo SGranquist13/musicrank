@@ -314,7 +314,9 @@ function mountGallery(root, items, onPick) {
   layout();
   let explore = true, W, H, cell, cols, rows, slots = [], ox = Math.random() * 400, oy = Math.random() * 300, vx = 0, vy = 0, drag = null, moved = 0, mx = null, my = 0;
   const mod = (n, m) => ((n % m) + m) % m;
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rmq = matchMedia('(prefers-reduced-motion: reduce)');
+  const calm = () => prefs.calm ?? rmq.matches; // user setting wins; otherwise follow the OS
+  let touched = -1e9; const poke = () => { touched = performance.now(); };
   function build() {
     W = root.clientWidth; H = root.clientHeight;
     cell = Math.max(150, Math.min(250, W / 5)) + 34;
@@ -329,16 +331,22 @@ function mountGallery(root, items, onPick) {
   }
   function frame() {
     if (!root.isConnected) return;
-    if (!drag) { ox += vx; oy += vy; vx *= .9; vy *= .9; if (!reduce && Math.abs(vx) + Math.abs(vy) < .08) ox -= explore ? .25 : .12; }
+    const still = calm(), idle = performance.now() - touched;
+    if (!drag) { ox += vx; oy += vy; const fr = still ? .8 : .9; vx *= fr; vy *= fr;
+      // Drift only after a few seconds without input, easing in; never when motion is calmed.
+      if (!still && idle > 4000 && Math.abs(vx) + Math.abs(vy) < .08) ox -= (explore ? .25 : .12) * Math.min(1, (idle - 4000) / 2000); }
     const spanX = cols * cell, spanY = rows * cell, R = Math.min(W, H) * .55;
     for (const s of slots) {
       const sx = mod(s.c * cell + ox, spanX) - cell * 1.5, sy = mod(s.r * cell + oy, spanY) - cell * 1.5;
       const k = Math.round((sx + cell * 1.5 - ox) / cell), rr = Math.round((sy + cell * 1.5 - oy) / cell);
-      const x = sx + (mod(rr, 2) ? cell / 2 : 0), y = sy;
+      const x = sx + (mod(rr, 2) ? cell / 2 : 0) + (s.jx || 0) * cell, y = sy + (s.jy || 0) * cell;
       const key = k + ',' + rr;
       if (s.key !== key) {
         s.key = key; const it = items[(mod(k, G) + mod(rr, GR) * (items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G)) % items.length] || null; s.item = it;
-        s.sc = [.8, .9, 1][mod(k * 7 + rr * 3, 3)];
+        s.sc = 1;
+        // Same-size tiles, but each sits a little off-grid (stable per cell) for a looser, scattered rhythm.
+        const h = Math.sin(k * 127.1 + rr * 311.7) * 43758.5453, h2 = Math.sin(k * 269.5 + rr * 183.3) * 24634.6345;
+        s.jx = (h - Math.floor(h) - .5) * .34; s.jy = (h2 - Math.floor(h2) - .5) * .34;
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
         s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
@@ -349,7 +357,7 @@ function mountGallery(root, items, onPick) {
       const sz = (cell - 34) * s.sc;
       s.el.style.width = s.el.style.height = sz + 'px';
       s.el.style.opacity = (.25 + .75 * f).toFixed(3);
-      s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(-nx * 13).toFixed(2)}deg) rotateX(${(ny * 8).toFixed(2)}deg)`;
+      s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(still ? 0 : -nx * 13).toFixed(2)}deg) rotateX(${(still ? 0 : ny * 8).toFixed(2)}deg)`;
     }
     if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
       const span = GR * cell;
@@ -358,10 +366,10 @@ function mountGallery(root, items, onPick) {
     if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
     requestAnimationFrame(frame);
   }
-  root.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
+  root.addEventListener('pointerdown', e => { poke(); drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
   root.addEventListener('pointermove', e => {
     const b = root.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top;
-    if (!drag) return;
+    if (!drag) return; poke();
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
     ox += dx; oy += dy; vx = dx; vy = dy; moved += Math.abs(dx) + Math.abs(dy);
   });
@@ -373,7 +381,7 @@ function mountGallery(root, items, onPick) {
   root.addEventListener('pointerleave', () => { if (!drag) mx = null; glow.style.background = 'none'; });
   // Wheel feeds momentum instead of jumping, so notched mouse wheels glide like a trackpad.
   root.addEventListener('wheel', e => {
-    if (!explore) return; e.preventDefault();
+    if (!explore) return; e.preventDefault(); poke();
     const u = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1, c = v => Math.max(-40, Math.min(40, v));
     vx = c(vx - e.deltaX * u * .1); vy = c(vy - e.deltaY * u * .1);
   }, { passive: false });
@@ -485,6 +493,7 @@ function homePanel(mine) {
         <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
         : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
             <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}</section>
+      <p class="hp-foot"><label class="switch"><input type="checkbox" data-calm ${(prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'checked' : ''}><span></span>Reduce motion</label></p>
       ${prefs.demo?.length ? `<p class="hp-foot"><button type="button" class="hp-link" data-demo="clear">Remove sample ratings</button></p>` : ''}
     </div>
   </section>`;
@@ -550,6 +559,7 @@ function wirePanel(startOpen) {
     rail.show(inner.scrollTop / max, inner.clientHeight / inner.scrollHeight, f => inner.scrollTop = f * max, moving);
   };
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
+  panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); };
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
   panel.querySelectorAll('[data-demo]').forEach(b => b.onclick = async () => {
