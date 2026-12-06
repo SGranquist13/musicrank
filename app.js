@@ -438,7 +438,7 @@ function home() {
     <div class="home-title"><h1>${mine.length ? 'Your collection' : 'Start your collection'}</h1>
       <p>${mine.length ? `${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.` : 'Search an artist, grade their songs, and your albums land here.'}</p></div>
     ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
-  </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 7.5 3-3 3 3"/></svg>Your music</span></button>
+  </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
   ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
   const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
   view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });

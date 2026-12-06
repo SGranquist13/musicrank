@@ -496,3 +496,6 @@ body.on-search{background:radial-gradient(120% 80% at 50% 0%,#23232c 0%,#101014 
 body.on-search .sr{box-shadow:var(--glass-edge),0 30px 80px rgba(0,0,0,.35)}
 
 .panel.albums-panel{margin-top:calc(var(--hh) + 220px);margin-bottom:150px}
+
+/* sheet open: the gallery behind it takes no clicks, drags or hovers */
+body.panel-open .gallery.bg,body.panel-open .gallery.bg *{pointer-events:none!important}
