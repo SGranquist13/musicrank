@@ -361,7 +361,7 @@ body.on-artist .player{bottom:92px}
 .more-hint{position:absolute;left:0;right:0;bottom:0;margin-inline:auto;width:min(340px,calc(100% - 32px));height:58px;padding:0;border-radius:22px 22px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
   color:#fff;background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.08));backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 1px 0 0 rgba(255,255,255,.12),inset -1px 0 0 rgba(255,255,255,.12),0 -10px 40px rgba(0,0,0,.45);
-  cursor:grab;touch-action:none;transform:translateY(6px);transition:transform .5s var(--spring),background .3s,height .5s var(--spring)}
+  cursor:grab;touch-action:none;transform:translateY(6px);transition:transform .5s var(--spring),background .3s,height .5s var(--spring),opacity .45s var(--ease)}
 .more-hint:hover{transform:translateY(0);height:64px;background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.1))}
 .more-hint:active{cursor:grabbing}
 .mh-grab{display:block;width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.55);transition:width .4s var(--spring)}
@@ -370,7 +370,7 @@ body.on-artist .player{bottom:92px}
 .more-hint svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;animation:lift 2.4s var(--spring) infinite}
 @keyframes lift{0%,60%,100%{transform:none}30%{transform:translateY(-3px)}}
 body.is-home .gfilter{bottom:76px}
-.home-ui,.more-hint{transition:opacity .45s var(--ease)}
+.home-ui{transition:opacity .45s var(--ease)}
 body.panel-open .home-ui,body.panel-open .more-hint{opacity:0;pointer-events:none}
 body.panel-open .home-ui *{pointer-events:none}
 .top .search{transition:opacity .35s}
