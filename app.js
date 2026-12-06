@@ -651,7 +651,7 @@ async function artistPage(id, tab = 'albums', sub) {
       <div id="chips" class="chips-float"></div>
       <div class="tabs dock">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     </section>
-    ${compact ? '<section class="panel" id="tab"></section>' : '<div id="tab" hidden></div>'}`;
+    <section class="panel ${compact ? '' : 'albums-panel'}" id="tab"></section>`;
   wireToggles(st, () => artistPage(id, tab, sub));
   view.querySelector('.tabs').onclick = e => { const t = e.target.dataset.tab; if (t) location.hash = `#/artist/${id}/${t}`; };
   const el = $('#tab');
@@ -662,7 +662,10 @@ async function artistPage(id, tab = 'albums', sub) {
     const counts = Object.fromEntries(KINDS.map(([k]) => [k, albums.filter(a => a.kind === k).length]));
     $('#chips').innerHTML = KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
       `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('');
-    bgSet(albums.filter(a => a.kind === kind).map(a => itemOf(a, tierFor(a))), 'explore');
+    const shown = albums.filter(a => a.kind === kind);
+    el.innerHTML = shown.length ? `<div class="grid">${shown.map(a => { const t = tierFor(a); return `<a class="card" href="#/album/${id}/${a.collectionId}"><figure>
+      <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div><div class="s">${year(a.firstDate || a.releaseDate)}</div></div>${t ? `<span class="badge2 t-${t}">${t}</span>` : ''}</div></a>`; }).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
+    bgSet(null, 'ambient');
   } else bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierFor(a))), 'ambient');
 
   if (tab === 'rank') {
@@ -918,7 +921,7 @@ async function route() {
   closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   document.body.classList.toggle('on-artist', kind === 'artist');
-  document.body.classList.toggle('on-search', kind === 'search');
+  document.body.classList.toggle('on-search', kind === 'search' || kind === 'artist' || kind === 'album');
   if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
