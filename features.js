@@ -68,6 +68,8 @@
       if (!isRatingKey(id)) continue;
       const cur = (out[id] ||= {});
       for (const f of ['name', 'art']) if (!cur[f] && st[f]) cur[f] = st[f];
+      for (const [k, v] of Object.entries(st.hidden || {})) if (k.startsWith('a:') && v && typeof v === 'object' && !(cur.hidden ||= {})[k]) cur.hidden[k] = { n: String(v.n || '').slice(0, 120), a: String(v.a || '').slice(0, 120) };
+      for (const [k, v] of Object.entries(st.notes || {})) if (k.startsWith('a:') && typeof v === 'string' && cleanNote(v) && !(cur.notes ||= {})[k]) cur.notes[k] = cleanNote(v);
       cur.tiers ||= {};
       for (const kind of ['albums', 'songs']) {
         cur.tiers[kind] ||= {}; TIERS.forEach(t => cur.tiers[kind][t] ||= []);
@@ -76,6 +78,63 @@
       }
     }
     return out;
+  }
+
+  // ---- hidden albums + notes (kept per artist, so they back up, merge and sync with the ratings) ----
+  const NOTE_MAX = 600;
+  const cleanNote = t => String(t == null ? '' : t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, NOTE_MAX);
+  const isHiddenIn = (store, artistId, base) => !!store?.[artistId]?.hidden?.['a:' + base];
+  // Older builds kept hidden albums in prefs.hidden ("artistId|base title"); move them onto the artist.
+  function migrateHidden(store) {
+    const old = store?._prefs?.hidden; if (!old || typeof old !== 'object') return false;
+    for (const [k, v] of Object.entries(old)) {
+      const i = k.indexOf('|'); if (i < 1) continue;
+      const aid = k.slice(0, i), base = k.slice(i + 1), st = (store[aid] ||= {});
+      (st.hidden ||= {})['a:' + base] = { n: String(v?.n || base).slice(0, 120), a: String(v?.a || '').slice(0, 120) };
+    }
+    delete store._prefs.hidden; return true;
+  }
+
+  // ---- taste match: how alike two collections are (both lists of { artist, name, tier }) ----
+  const albumId = x => String(x.artist || '').toLowerCase().trim() + '|' + baseTitle(x.name);
+  function tasteMatch(mine, theirs) {
+    const m = new Map(mine.map(x => [albumId(x), x])), shared = [];
+    for (const t of theirs) { const a = m.get(albumId(t)); if (a && SCORE[a.tier] && SCORE[t.tier]) shared.push({ name: a.name, artist: a.artist, img: a.img || t.img, mine: a.tier, theirs: t.tier, diff: Math.abs(SCORE[a.tier] - SCORE[t.tier]) }); }
+    if (!shared.length) return { shared: [], score: null, agree: [], differ: [] };
+    // 100 = identical grades on everything shared, 0 = always opposite ends (5 tiers apart).
+    const score = Math.round(100 * (1 - shared.reduce((s, x) => s + x.diff, 0) / (shared.length * 5)));
+    const sorted = [...shared].sort((a, b) => a.diff - b.diff || SCORE[b.mine] - SCORE[a.mine]);
+    return { shared, score, agree: sorted.filter(x => x.diff === 0), differ: [...shared].sort((a, b) => b.diff - a.diff).filter(x => x.diff >= 2) };
+  }
+
+  // Cover URLs coming from other people are never trusted: only Apple's artwork host, rebuilt from a compact path.
+  const IMG_BASE = 'https://is1-ssl.mzstatic.com/image/thumb/';
+  function safeImg(img) {
+    let p = String(img || '');
+    if (p.startsWith('~')) p = p.slice(1);
+    else if (/^https:\/\/is\d-ssl\.mzstatic\.com\/image\/thumb\//.test(p)) p = p.replace(/^https:\/\/is\d-ssl\.mzstatic\.com\/image\/thumb\//, '').replace(/\/\d+x\d+bb\.jpg$/, '');
+    else return '';
+    return /^[A-Za-z0-9_\-\/.]{1,255}$/.test(p) && !p.includes('..') ? IMG_BASE + p + '/100x100bb.jpg' : '';
+  }
+  const compactImg = img => safeImg(img).slice(IMG_BASE.length).replace(/\/100x100bb\.jpg$/, '');
+
+  // ---- public profile (account) ----
+  // What gets published is an explicit snapshot: [{ a: artist, n: album, t: grade, i: cover path, x?: note }].
+  const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
+  const RESERVED = ['admin', 'support', 'musicrank', 'root', 'api', 'www', 'about', 'help', 'me', 'people', 'settings', 'official', 'staff', 'mod', 'null', 'undefined'];
+  const validHandle = h => { h = String(h || '').trim().toLowerCase().replace(/^@/, ''); return HANDLE_RE.test(h) && !RESERVED.includes(h) ? h : null; };
+  const MAX_PUBLISHED = 1500;
+  function packPublished(items, notes = null) {
+    return items.slice(0, MAX_PUBLISHED).map(x => {
+      const o = { a: String(x.artist || '').slice(0, 120), n: String(x.name || '').slice(0, 160), t: x.tier, i: compactImg(x.img) };
+      const note = notes && cleanNote((typeof notes === 'function' ? notes(x) : notes[x.key]) || ''); if (note) o.x = note;
+      return o;
+    }).filter(o => o.a && o.n && TIERS.includes(o.t));
+  }
+  function cleanPublished(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.slice(0, MAX_PUBLISHED).filter(o => o && typeof o === 'object' && typeof o.a === 'string' && typeof o.n === 'string' && TIERS.includes(o.t))
+      .map(o => ({ artist: o.a.slice(0, 120), name: o.n.slice(0, 160), tier: o.t, img: safeImg('~' + (o.i || '')), note: typeof o.x === 'string' ? cleanNote(o.x) : '' }));
   }
 
   // ---- public profile link ----
@@ -93,8 +152,7 @@
     const items = [];
     for (const [artist, albums] of p.a) for (const [name, tier, img] of albums) {
       if (!TIERS.includes(tier)) continue;
-      const full = String(img).startsWith('~') ? 'https://is1-ssl.mzstatic.com/image/thumb/' + img.slice(1) + '/100x100bb.jpg' : img;
-      items.push({ artist, name, tier, img: full });
+      items.push({ artist: String(artist).slice(0, 120), name: String(name).slice(0, 160), tier, img: safeImg(img) });
     }
     return { title: p.t || '', items };
   }
@@ -124,6 +182,6 @@
     return { dist, topArtists, bestArtists, bestDecade: decades[0] || null, decades, totalSongs, totalAlbums: items.length, artists: artists.length, favorite };
   }
 
-  const api = { TIERS, SCORE, baseTitle, createUndo, newRatings, applyResult, pairKey, nextPair, rankFrom, tiersFromRank, makeBackup, validateBackup, mergeStores, packProfile, unpackProfile, toB64url, fromB64url, computeStats };
+  const api = { TIERS, SCORE, baseTitle, createUndo, newRatings, applyResult, pairKey, nextPair, rankFrom, tiersFromRank, makeBackup, validateBackup, mergeStores, NOTE_MAX, cleanNote, isHiddenIn, migrateHidden, tasteMatch, safeImg, validHandle, packPublished, cleanPublished, MAX_PUBLISHED, packProfile, unpackProfile, toB64url, fromB64url, computeStats };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MR = api;
 })(typeof window !== 'undefined' ? window : globalThis);

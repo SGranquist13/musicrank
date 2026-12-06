@@ -207,6 +207,19 @@ async function shareProfile() {
   const url = `${location.origin}${location.pathname}#/u/${await encodeProfile(items)}`;
   try { await navigator.clipboard.writeText(url); toast('Profile link copied'); } catch { prompt('Copy your profile link', url); }
 }
+// "You and them": how alike two collections are, from the albums you both graded.
+function tasteCard(theirs) {
+  const mine = collection().map(x => ({ artist: x.artist, name: x.name, tier: x.tier, img: x.img }));
+  const m = MR.tasteMatch(mine, theirs);
+  if (!mine.length) return `<section class="hp-card taste"><h2>Taste match</h2><p class="muted small">Grade a few albums and you’ll see how your taste lines up with this collection.</p></section>`;
+  if (!m.shared.length) return `<section class="hp-card taste"><h2>Taste match</h2><p class="muted small">No albums in common yet.</p></section>`;
+  const row = x => `<li><img src="${esc(art(x.img, 100))}" alt=""><span><b>${esc(x.name)}</b>${esc(x.artist)}</span><i class="tbadge t-${x.mine}" title="You">${x.mine}</i><i class="tbadge t-${x.theirs}" title="Them">${x.theirs}</i></li>`;
+  return `<section class="hp-card taste"><h2>Taste match</h2>
+    <div class="tm-top"><b class="tm-score">${m.score}%</b><span class="muted">${m.shared.length} album${m.shared.length === 1 ? '' : 's'} graded by you both</span></div>
+    ${m.agree.length ? `<h3>You agree</h3><ul class="tm-list">${m.agree.slice(0, 6).map(row).join('')}</ul>` : ''}
+    ${m.differ.length ? `<h3>You differ</h3><ul class="tm-list">${m.differ.slice(0, 6).map(row).join('')}</ul>` : ''}
+    <p class="muted small">Left badge is your grade, right is theirs.</p></section>`;
+}
 async function profilePage(code) {
   bgSet(null, 'ambient'); view.innerHTML = '<p class="muted">Opening collection…</p>';
   const p = await decodeProfile(code || '');
@@ -215,6 +228,7 @@ async function profilePage(code) {
   view.innerHTML = `<div class="panel profile"><a class="eyebrow" href="#/">MusicRank</a><h1>${esc(p.title || 'Shared collection')}</h1>
     <p class="ap-sub">${p.items.length} albums ranked · read-only</p>
     ${by.map(([T, l]) => `<div class="hp-tier t-${T}"><span class="hp-glyph">${T}</span><div class="hp-covers">${l.map(x => `<div title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></div>`).join('')}</div></div>`).join('')}
+    ${tasteCard(p.items)}
     <p style="margin-top:22px"><a class="ap-primary" href="#/">Rank your own</a></p></div>`;
 }
 
