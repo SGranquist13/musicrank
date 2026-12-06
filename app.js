@@ -506,7 +506,7 @@ async function seedDemo() {
   prefs.demo = ids; save();
 }
 function clearDemo() { (prefs.demo || []).forEach(id => delete store[id]); delete prefs.demo; save(); }
-let panelOff = null;
+let panelOff = null, panelDismissed = false;
 function wirePanel(startOpen) {
   panelOff?.();
   const panel = view.querySelector('.home-panel'), inner = panel.querySelector('.hp-inner'), hint = view.querySelector('.more-hint');
@@ -520,13 +520,13 @@ function wirePanel(startOpen) {
     bgSet(null, o ? 'ambient' : 'explore');
     if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
     // Once you close the sheet, scrolling goes back to the gallery for the rest of the visit.
-    if (!o && !quiet) { try { sessionStorage.setItem('mr:panelDismissed', '1'); } catch {} }
+    if (!o && !quiet) panelDismissed = true;
     hintText();
     if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); requestAnimationFrame(() => railPanel(false)); }
   };
   const onWheel = e => {
     if (document.querySelector('.g-focus')) return;
-    if (!open && sessionStorage.getItem('mr:panelDismissed')) return;
+    if (!open && panelDismissed) return;
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
     clearTimeout(idle);
     if (!open) {
@@ -542,7 +542,7 @@ function wirePanel(startOpen) {
   addEventListener('wheel', onWheel, { passive: true });
   addEventListener('keydown', onKey);
   hint.onclick = () => setOpen(true);
-  function hintText() { hint.firstChild.textContent = sessionStorage.getItem('mr:panelDismissed') ? 'Your music' : 'Scroll for more'; }
+  function hintText() { hint.firstChild.textContent = panelDismissed ? 'Your music' : 'Scroll for more'; }
   hintText();
   panel.querySelectorAll('.hp-grab, .hp-close').forEach(b => b.onclick = () => setOpen(false));
   const railPanel = moving => {
@@ -894,7 +894,7 @@ async function route() {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
     else if (kind === 'album') await albumPage(a, b);
-    else home();
+    else { if (kind !== 'home') panelDismissed = false; home(); }
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
   window.scrollTo(0, 0);
 }

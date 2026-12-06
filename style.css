@@ -350,12 +350,12 @@ body.on-artist .player{bottom:92px}
 }
 
 /* the rail: frosted scroll indicator on the right edge */
-.rail{position:fixed;right:12px;top:50%;height:min(46vh,380px);transform:translate(8px,-50%);z-index:26;opacity:0;pointer-events:none;transition:opacity .45s var(--ease),transform .45s var(--spring)}
+.rail{position:fixed;right:16px;top:50%;height:min(46vh,380px);transform:translate(8px,-50%);z-index:26;opacity:0;pointer-events:none;transition:opacity .45s var(--ease),transform .45s var(--spring)}
 .rail.on{opacity:1;transform:translate(0,-50%);pointer-events:auto}
-.rail-track{position:relative;width:10px;height:100%;border-radius:999px;background:rgba(255,255,255,.10);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--glass-edge),0 8px 24px rgba(0,0,0,.35);cursor:pointer;transition:width .3s var(--spring),background .3s}
+.rail-track{position:relative;width:12px;height:100%;border-radius:999px;background:rgba(255,255,255,.18);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--glass-edge),0 8px 24px rgba(0,0,0,.35);cursor:pointer;transition:width .3s var(--spring),background .3s}
 .rail-track::before{content:'';position:absolute;inset:-12px -14px}
 .rail-thumb{position:absolute;left:2px;right:2px;border-radius:999px;background:linear-gradient(180deg,#fff,rgba(255,255,255,.82));box-shadow:0 0 12px rgba(255,255,255,.45),0 1px 2px rgba(0,0,0,.3);transition:top .12s linear}
-.rail:hover .rail-track,.rail.held .rail-track{width:14px;background:rgba(255,255,255,.16)}
+.rail:hover .rail-track,.rail.held .rail-track{width:16px;background:rgba(255,255,255,.26)}
 
 /* "scroll for more" capsule on the gallery */
 .more-hint{position:absolute;left:0;right:0;margin-inline:auto;width:fit-content;bottom:14px;display:flex;align-items:center;gap:7px;padding:9px 16px 9px 18px;border-radius:999px;font:600 13px/1 var(--font);color:#fff;background:rgba(255,255,255,.10);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);box-shadow:var(--glass-edge),0 10px 30px rgba(0,0,0,.4);cursor:pointer;transition:background .25s,transform .4s var(--spring)}
