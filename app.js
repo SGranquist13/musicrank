@@ -650,20 +650,23 @@ async function artistPage(id, tab = 'albums', sub) {
   const nextUp = main.find((a, i) => !ratings[i].done);
 
   const nextHref = nextUp ? `#/album/${id}/${nextUp.collectionId}` : `#/artist/${id}/rank`;
-  const compact = tab !== 'albums';
-  view.innerHTML = `
-    <section class="overlay artist-ui ${compact ? 'compact' : ''}">
-      <div class="hud">
+  const nextLabel = nextUp ? (done ? 'Continue with ' : 'Start with ') + nextUp.collectionName.replace(/ - (Single|EP)$/i, '') : 'See your ranking';
+  view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art(latest?.artworkUrl100, 300))}')"></div>
+    <div class="panel artist-page">
+      <header class="ap-hero">
         <a class="eyebrow" href="#/">← Collection</a>
         <h1>${esc(artist.artistName)}</h1>
-        <p class="hud-sub">${done} of ${main.length} ${unit} fully rated · <a href="${nextHref}">${nextUp ? (done ? 'Continue with ' : 'Start with ') + esc(nextUp.collectionName) : 'See your ranking'} →</a></p>
+        <p class="ap-sub">${done} of ${main.length} ${unit} fully rated</p>
         <div class="bar"><div style="width:${pct}%"></div></div>
-        <details class="opts"><summary>Options</summary>${toggles(st)}</details>
-      </div>
-      <div id="chips" class="chips-float"></div>
-      <div class="tabs dock">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    </section>
-    <section class="panel ${compact ? '' : 'albums-panel'}" id="tab"></section>`;
+        <div class="ap-actions">
+          <a class="ap-primary" href="${nextHref}">${esc(nextLabel)} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a>
+          <details class="opts pop"><summary>Options</summary><div class="pop-body">${toggles(st)}</div></details>
+        </div>
+      </header>
+      <nav class="tabs seg">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
+      <div id="chips" class="chips"></div>
+      <div id="tab"></div>
+    </div>`;
   wireToggles(st, () => artistPage(id, tab, sub));
   view.querySelector('.tabs').onclick = e => { const t = e.target.dataset.tab; if (t) location.hash = `#/artist/${id}/${t}`; };
   const el = $('#tab');
