@@ -52,3 +52,6 @@ node --test
 ```
 
 Needs Node 18+ and no install step. `test/load-app.js` runs `app.js` in a sandbox with stub browser globals.
+
+## Accounts and sync (optional)
+Sign in with email or Google to keep ratings in sync across devices. Local-first: the app still works offline and signed out. Setup steps and the free-plan security notes are in [SUPABASE_SETUP.md](SUPABASE_SETUP.md); the database schema is `supabase/schema.sql`.

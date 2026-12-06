@@ -17,7 +17,7 @@ const scoreTier = s => s == null ? null : TIERS[Math.min(5, Math.max(0, Math.rou
 const KEY = 'musicrank:v1';
 let store;
 try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { store = {}; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch {} if (typeof onSaved === 'function') onSaved(); }; // onSaved: sync.js
 const prefs = (store._prefs ||= { deluxe: false });
 function artistState(id) {
   const s = (store[id] ||= {});
