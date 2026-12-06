@@ -270,7 +270,24 @@ function wireSongRows(ul, tracks, st, after) {
 // ---------- views ----------
 // ---------- infinite gallery ----------
 // A draggable, throwable, endlessly wrapping field of covers: arc tilt, cursor spotlight, click to focus.
-const SEEDS = ['mf doom', 'post malone', 'jon bellion', 'justin bieber', 'drake', 'the weeknd', 'travis scott', 'kanye west', 'kendrick lamar', 'j cole', 'ed sheeran', 'billie eilish'];
+// Steven's own picks only show on localhost. The live site defaults to what's charting on Apple Music, and falls back
+// to a neutral list of hugely popular artists if the chart feed can't be reached.
+const IS_LOCAL = typeof location === 'undefined' || /^(localhost|127\.0\.0\.1|\[::1\]|)$/.test(location.hostname);
+const PERSONAL_SEEDS = ['mf doom', 'post malone', 'jon bellion', 'justin bieber', 'drake', 'the weeknd', 'travis scott', 'kanye west', 'kendrick lamar', 'j cole', 'ed sheeran', 'billie eilish'];
+const POPULAR_SEEDS = ['taylor swift', 'drake', 'the weeknd', 'bad bunny', 'kendrick lamar', 'billie eilish', 'sza', 'olivia rodrigo', 'ed sheeran', 'travis scott', 'morgan wallen', 'sabrina carpenter', 'beyonce', 'dua lipa', 'harry styles', 'post malone'];
+const SEEDS = IS_LOCAL ? PERSONAL_SEEDS : POPULAR_SEEDS;
+// Apple's marketing RSS: the 25 most-played albums right now (full albums only; singles are filtered by kind below).
+async function chartCovers() {
+  const hit = pget('chart1', DAY / 4); if (hit) return hit;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch('https://rss.marketingtools.apple.com/api/v2/us/music/most-played/50/albums.json', { signal: ctl.signal });
+    const feed = (await r.json()).feed?.results || [];
+    const out = feed.filter(x => x.artistId && x.id && x.artworkUrl100 && !/\s-\s(single|ep)$/i.test(x.name || '') && (x.kind || 'albums') === 'albums')
+      .slice(0, 25).map(x => ({ name: x.name, artist: x.artistName, artistId: +x.artistId, id: +x.id, img: x.artworkUrl100, year: year(x.releaseDate) }));
+    return out.length >= 8 ? pset('chart1', out) : [];
+  } catch { return []; } finally { clearTimeout(t); }
+}
 const asItem = r => ({ name: r.collectionName, artist: r.artistName, artistId: r.artistId, id: r.collectionId, img: r.artworkUrl100, year: year(r.releaseDate) });
 function ownCovers() {
   const out = [];
@@ -300,7 +317,8 @@ async function galleryCovers() {
   const own = pick(ownCovers());
   const mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
   if (own.length >= 24) return mix(own);
-  return mix([...own, ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId));
+  const chart = IS_LOCAL ? [] : await chartCovers();
+  return mix([...own, ...pick(chart), ...pick((await seedCovers()).map(asItem))].filter(x => x.artistId));
 }
 // The rail: a frosted scroll indicator on the right edge. The gallery owns it on the home screen and the
 // home panel owns it while open; each passes its position (0..1), visible share (0..1) and a seek handler.
@@ -634,7 +652,7 @@ function home() {
 // ---------- home panel ----------
 // Scrolling down on the gallery builds up a pull; past a threshold the gallery blurs back and this panel
 // rises with search, recent artists and your rankings. Scrolling up from the panel's top returns.
-const SUGGESTED = ['MF DOOM', 'Post Malone', 'Jon Bellion', 'Justin Bieber', 'Kendrick Lamar', 'The Weeknd', 'J. Cole', 'Billie Eilish'];
+const SUGGESTED = IS_LOCAL ? ['MF DOOM', 'Post Malone', 'Jon Bellion', 'Justin Bieber', 'Kendrick Lamar', 'The Weeknd', 'J. Cole', 'Billie Eilish'] : ['Taylor Swift', 'Drake', 'The Weeknd', 'Kendrick Lamar', 'Billie Eilish', 'Sabrina Carpenter', 'Bad Bunny', 'SZA'];
 function recentArtists() {
   return Object.entries(store).filter(([id, st]) => id !== '_prefs' && st?.name)
     .map(([id, st]) => ({ id, name: st.name, art: st.art, seen: st.seen || 0, n: TIERS.reduce((t, k) => t + (st.tiers?.songs?.[k]?.length || 0), 0) }))
@@ -676,7 +694,7 @@ function homePanel(mine) {
 }
 // Sample ratings: real catalog data for a few artists with made-up grades, so the home has something to show.
 // Each album gets a base grade and its songs land near it. Marked in prefs.demo so they can be removed.
-const DEMO = [['MF DOOM', ['S', 'A', 'B']], ['Post Malone', ['A', 'B', 'C']], ['Jon Bellion', ['S', 'A']], ['Justin Bieber', ['B', 'C', 'D']], ['Kendrick Lamar', ['S', 'S', 'A']]];
+const DEMO = !IS_LOCAL ? [['Taylor Swift', ['A', 'B', 'S']], ['Drake', ['B', 'A', 'C']], ['The Weeknd', ['S', 'A']], ['Kendrick Lamar', ['S', 'S', 'A']], ['Billie Eilish', ['A', 'B']]] : [['MF DOOM', ['S', 'A', 'B']], ['Post Malone', ['A', 'B', 'C']], ['Jon Bellion', ['S', 'A']], ['Justin Bieber', ['B', 'C', 'D']], ['Kendrick Lamar', ['S', 'S', 'A']]];
 async function seedDemo() {
   const ids = [];
   await Promise.all(DEMO.map(async ([name, grades], n) => {
