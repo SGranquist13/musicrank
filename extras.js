@@ -38,8 +38,9 @@ function quickRate({ tracks, st, artistId, album, onDone }) {
   const queue = unrated.length ? unrated : [...tracks];
   let i = 0;
   const o = el('div', 'qr'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Quick rate');
-  document.body.appendChild(o); document.body.classList.add('modal-open');
-  const close = done => { document.removeEventListener('keydown', onKey, true); o.remove(); document.body.classList.remove('modal-open'); audio.pause(); if (done) onDone?.(); };
+  document.body.appendChild(o); document.body.classList.add('modal-open'); inertBg(true, o);
+  o.addEventListener('click', e => { if (e.target === o) onKey({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); });
+  const close = done => { document.removeEventListener('keydown', onKey, true); o.remove(); inertBg(false); document.body.classList.remove('modal-open'); audio.pause(); if (done) onDone?.(); };
   const grade = tier => {
     const t = queue[i]; setTier(st, 'songs', songKey(t), tier);
     prefs.last = { artistId, cid: album.collectionId, name: album.collectionName }; save();
@@ -81,8 +82,9 @@ function headToHead({ tracks, st, artistId, album, onDone }) {
   const total = Math.min(keys.length * (keys.length - 1) / 2, Math.max(8, Math.min(30, keys.length * 2)));
   let n = 0, pair = null;
   const o = el('div', 'qr h2h'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Head to head');
-  document.body.appendChild(o); document.body.classList.add('modal-open');
-  const close = () => { document.removeEventListener('keydown', onKey, true); o.remove(); document.body.classList.remove('modal-open'); audio.pause(); onDone?.(); };
+  document.body.appendChild(o); document.body.classList.add('modal-open'); inertBg(true, o);
+  o.addEventListener('click', e => { if (e.target === o) onKey({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); });
+  const close = () => { document.removeEventListener('keydown', onKey, true); o.remove(); inertBg(false); document.body.classList.remove('modal-open'); audio.pause(); onDone?.(); };
   const pick = (w, l) => { if (w) MR.applyResult(ratings, w, l); asked.add(MR.pairKey(...pair)); n++; draw(); };
   const card = (k, side) => { const t = byKey.get(k); return `<button type="button" class="h2h-card" data-side="${side}"><img src="${esc(art(t.artworkUrl100, 400))}" alt=""><b>${esc(t.trackName)}</b><span>${tierOf(st, 'songs', k) ? 'Graded ' + tierOf(st, 'songs', k) : 'Not graded'}</span><kbd>${side ? '→' : '←'}</kbd></button>`; };
   const draw = () => {
@@ -258,12 +260,12 @@ function wireTools(root) {
   f?.addEventListener('change', () => { if (f.files[0]) importBackup(f.files[0]); f.value = ''; });
 }
 function showShortcuts() {
-  if (document.querySelector('.kbd-help')) { document.querySelector('.kbd-help').remove(); return; }
+  if (document.querySelector('.kbd-help')) { document.querySelector('.kbd-help').remove(); inertBg(false); return; }
   const o = el('div', 'kbd-help', `<div><h2>Keyboard shortcuts</h2><dl>
     <dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo last grade</dd>
     <dt><kbd>R</kbd></dt><dd>Quick rate this album</dd><dt><kbd>H</kbd></dt><dd>Head to head this album</dd>
     <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous / next album</dd><dt><kbd>G</kbd> then <kbd>S</kbd></dt><dd>Stats</dd><dt><kbd>?</kbd></dt><dd>This list</dd></dl></div>`);
-  o.onclick = () => o.remove(); document.body.appendChild(o);
+  o.onclick = () => { inertBg(false); o.remove(); }; document.body.appendChild(o); inertBg(true, o);
 }
 let gPending = 0;
 function installShortcuts() {
@@ -273,7 +275,7 @@ function installShortcuts() {
     if (e.metaKey || e.ctrlKey || e.altKey || tag === 'input' || tag === 'textarea' || tag === 'select' || document.body.classList.contains('modal-open')) return;
     if (e.key === '/') { e.preventDefault(); (document.querySelector('.hero-search input') || document.querySelector('#q')).focus(); }
     else if (e.key === '?') showShortcuts();
-    else if (e.key === 'Escape') document.querySelector('.kbd-help')?.remove();
+    else if (e.key === 'Escape') { document.querySelector('.kbd-help')?.remove(); inertBg(false); }
     else if (e.key === 'g') gPending = Date.now();
     else if (e.key === 's' && Date.now() - gPending < 1200) { gPending = 0; location.hash = '#/stats'; }
     else if (e.key === 'r') document.querySelector('[data-act=qr]')?.click();

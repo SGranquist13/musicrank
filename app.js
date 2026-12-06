@@ -345,8 +345,10 @@ function mountGallery(root, items, onPick) {
   let touched = -1e9; const poke = () => { touched = performance.now(); };
   // Look-and-feel variants (1 mosaic, 2 depth, 3 float, 4 breathe). Every one keeps a fixed gutter between
   // tiles so nothing ever overlaps; there is no cursor spotlight.
-  const SMALL = 14; // fewer distinct covers than this: a finite centered layout instead of an endless tiling
-  let variant = Math.min(4, Math.max(1, +(new URLSearchParams(location.search).get('gallery') || prefs.gal || 1)));
+  const SMALL = 6; // only genuinely tiny sets (1-5 covers) get a finite centered layout instead of an endless tiling
+  const galPick = () => { const v = parseInt(new URLSearchParams(location.search).get('gallery') ?? prefs.galv ?? 0, 10); return Number.isFinite(v) ? Math.min(6, Math.max(0, v)) : 0; };
+  let variant = galPick(); // 0 Classic (default), 1 Mosaic, 2 Depth, 3 Float, 4 Breathe
+  const sw = () => document.querySelector('.gal-switch');
   const isSmall = () => items.length > 0 && items.length < SMALL;
   const margin = () => variant === 1 ? 2.5 : 1.5;
   const rnd = (a, b, c) => { const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return h - Math.floor(h); };
@@ -384,10 +386,66 @@ function mountGallery(root, items, onPick) {
       s.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
     });
   }
+
+  // ---- Shelf views (5 vinyl, 6 CDs): records stand spine-out; hover or focus pulls one out to show its cover.
+  const shelf = document.createElement('div'); shelf.className = 'g-shelf'; shelf.hidden = true; root.appendChild(shelf);
+  let shelfSig = '', shelfItems = [], ver = 0, shelfS = 200;
+  const isShelf = () => variant >= 5;
+  const chunk = (a, k) => Array.from({ length: Math.ceil(a.length / k) }, (_, i) => a.slice(i * k, i * k + k));
+  function renderShelf() {
+    const cd = variant === 6, n = items.length;
+    shelf.className = 'g-shelf ' + (cd ? 'cd' : 'vinyl'); shelf.innerHTML = ''; shelfItems = [];
+    if (!n) return;
+    let S, groups, w;
+    if (!cd) {
+      w = 54; const maxPer = Math.max(3, Math.floor((W - 140) / (w + 4)));
+      const fit = Math.max(1, Math.floor((H - 250) / 304));
+      const rowsN = Math.max(1, Math.ceil(n / maxPer), Math.min(fit, Math.ceil(n / 5)));
+      S = Math.round(Math.max(150, Math.min(260, (H - 250) / rowsN - 64)));
+      groups = chunk(items, Math.ceil(n / rowsN));
+    } else {
+      w = 30; S = 230;
+      const m = Math.max(5, Math.min(14, Math.floor((H - 300) / 33)));
+      groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
+    }
+    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', '230px');
+    const inner = document.createElement('div'); inner.className = 'g-in';
+    let idx = 0;
+    for (const g of groups) {
+      const row = document.createElement('div'); row.className = cd ? 'tower' : 'g-row';
+      for (const it of g) {
+        const i = idx++, b = document.createElement('button'); b.type = 'button'; b.className = 'rec'; b.dataset.i = i; shelfItems.push(it);
+        b.setAttribute('aria-label', `${it.name} by ${it.artist}${it.tier ? ', graded ' + it.tier : ''}`);
+        const url = esc(art(it.img, 300));
+        b.style.setProperty('--cv', `url("${url}")`);
+        if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
+        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img alt="" src="${url}"><span class="rec-t">${esc(it.name)}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
+        row.appendChild(b);
+      }
+      inner.appendChild(row);
+    }
+    shelf.appendChild(inner);
+  }
+  // Place the pulled-out cover so it stays on screen, and say where it grows from.
+  function aim(rec) {
+    const cd = variant === 6, S = shelfS, r = rec.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const need = cd ? S : S * 1.36, lift = cd ? 0 : 16;
+    const fl = W < need + 28 ? 14 : Math.min(Math.max(cx - S / 2, 14), W - need - 14);
+    const ft = Math.max(72, Math.min(cy - S / 2 - lift, Math.max(72, H - S - 150)));
+    const st = (k, v) => rec.style.setProperty(k, v + 'px');
+    st('--fx', fl - r.left); st('--fy', ft - r.top + lift); st('--dx', fl - r.left + S * .42); st('--dy', ft - r.top + lift + S * .03);
+    rec.style.setProperty('--to', `${cx - fl}px ${cy - ft}px`);
+  }
+  shelf.addEventListener('pointerover', e => { const r = e.target.closest('.rec'); if (r && !r.contains(e.relatedTarget)) aim(r); });
+  shelf.addEventListener('focusin', e => { const r = e.target.closest('.rec'); if (r) aim(r); });
+  shelf.addEventListener('click', e => { const b = e.target.closest('.rec'); if (b && shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face')); });
   function frame() {
     if (!root.isConnected) return;
     const still = calm(), now = performance.now(), idle = now - touched;
-    if (isSmall()) { layoutSmall(); rail.hide(); requestAnimationFrame(frame); return; }
+    const sh = isShelf(); shelf.hidden = !sh; stage.style.display = sh ? 'none' : '';
+    if (sh) { const sig = variant + '|' + W + '|' + H + '|' + ver; if (sig !== shelfSig) { shelfSig = sig; renderShelf(); } sw()?.classList.remove('na'); rail.hide(); requestAnimationFrame(frame); return; }
+    const sm = isSmall(); sw()?.classList.toggle('na', sm);
+    if (sm) { layoutSmall(); rail.hide(); requestAnimationFrame(frame); return; }
     if (!drag) { ox += vx; oy += vy; const fr = still ? .8 : .9; vx *= fr; vy *= fr;
       // Drift only after a few seconds without input, easing in; never when motion is calmed.
       if (!still && idle > 4000 && Math.abs(vx) + Math.abs(vy) < .08) ox -= (explore ? .25 : .12) * Math.min(1, (idle - 4000) / 2000); }
@@ -408,6 +466,9 @@ function mountGallery(root, items, onPick) {
           const inF = k >= ax && k < ax + 2 && rr >= ay && rr < ay + 2;
           if (inF) { s.role = k === ax && rr === ay ? 'feature' : 'void'; s.big = s.role === 'feature'; }
           s.sc = 1; s.jx = s.jy = 0; s.depth = s.big ? 2 : 1;
+        } else if (variant === 0) {
+          s.sc = .84 + r3 * .16; s.jx = (r1 - .5) * 12; s.jy = (r2 - .5) * 12; s.depth = 1;
+          s.coff = rnd(k, 0, 11) * cell * .5; // whole columns sit at different heights: a staggered wall that can never collide
         } else if (variant === 2) {
           s.depth = r3 < .34 ? 0 : r3 < .68 ? 1 : 2; s.sc = [.62, .8, 1][s.depth];
           const m = 13 + (T - T * s.sc) / 4; s.jx = (r1 - .5) * 2 * m; s.jy = (r2 - .5) * 2 * m;
@@ -422,8 +483,8 @@ function mountGallery(root, items, onPick) {
         s.el.className = 'g-tile' + (s.img.complete && s.img.naturalWidth && s.item ? ' in' : '') + (variant === 2 ? ' d' + s.depth : '');
       }
       if (s.role === 'void') continue;
-      const stag = variant === 1 ? 0 : (mod(rr, 2) ? cell / 2 : 0);
-      let x = sx + stag + s.jx, y = sy + s.jy;
+      const stag = variant <= 1 ? 0 : (mod(rr, 2) ? cell / 2 : 0);
+      let x = sx + stag + s.jx, y = sy + s.jy + (variant === 0 ? s.coff : 0);
       let sz = (s.big ? 2 * cell - 34 : T) * s.sc, cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
       if (!still) {
         if (variant === 3) cy += Math.sin(now / 1200 + s.ph) * 3;
@@ -439,7 +500,7 @@ function mountGallery(root, items, onPick) {
     } else if (!document.body.classList.contains('panel-open')) rail.hide();
     requestAnimationFrame(frame);
   }
-  root.addEventListener('pointerdown', e => { poke(); drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
+  root.addEventListener('pointerdown', e => { if (isShelf()) return; poke(); drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
   root.addEventListener('pointermove', e => {
     const b = root.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top;
     if (!drag) return; poke();
@@ -454,15 +515,17 @@ function mountGallery(root, items, onPick) {
   root.addEventListener('pointerleave', () => { if (!drag) mx = null; glow.style.background = 'none'; });
   // Wheel feeds momentum instead of jumping, so notched mouse wheels glide like a trackpad.
   root.addEventListener('wheel', e => {
-    if (!explore) return; e.preventDefault(); poke();
+    if (!explore || isShelf()) return; e.preventDefault(); poke();
     const u = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1, c = v => Math.max(-40, Math.min(40, v));
     vx = c(vx - e.deltaX * u * .1); vy = c(vy - e.deltaY * u * .1);
   }, { passive: false });
   root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
   new ResizeObserver(build).observe(root);
   build(); frame();
-  return { style(n) { variant = n; build(); }, set(list) { items = list; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
+  return { variant: () => variant, style(n) { variant = n; shelfSig = ''; build(); }, set(list) { items = list; ver++; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
 }
+// Everything behind an open modal is inert: no clicks, no focus, no screen-reader reach.
+function inertBg(on, keep) { [...document.body.children].forEach(n => { if (n === keep || n.matches('script,.toast')) return; n.toggleAttribute('inert', on); }); }
 // Focus mode: the picked cover flies to the center, caption types out.
 function openFocus(it, from) {
   document.querySelector('.g-focus')?.remove();
@@ -470,12 +533,12 @@ function openFocus(it, from) {
   o.innerHTML = `<div class="gf-scrim"></div><figure><img src="${esc(art(it.img, 600))}" alt=""></figure>
     <div class="gf-cap"><h3></h3><p>${it.tier ? `<span class="badge t-${it.tier}">${it.tier}</span> ` : ''}${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
     <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button">Close</button></div></div>`;
-  document.body.appendChild(o);
-  const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
+  document.body.appendChild(o); inertBg(true, o);
+  const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); inertBg(false); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
   const esc_ = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', esc_);
   o.querySelector('.gf-scrim').onclick = o.querySelector('button').onclick = close;
-  o.querySelectorAll('a').forEach(a => a.onclick = () => o.remove() || document.removeEventListener('keydown', esc_));
+  o.querySelectorAll('a').forEach(a => a.onclick = () => { inertBg(false); o.remove(); document.removeEventListener('keydown', esc_); });
   requestAnimationFrame(() => {
     o.classList.add('on');
     if (from && img.animate) { const a = from.getBoundingClientRect(), b = img.getBoundingClientRect();
@@ -486,6 +549,19 @@ function openFocus(it, from) {
 
 // The gallery is the app: one persistent full-screen field behind every page.
 const HAS_DOM = typeof requestAnimationFrame === 'function';
+if (HAS_DOM) {
+  // One rule for every transient layer (menus, popovers): a press outside closes it and goes no further,
+  // so it can never also activate whatever sits behind. Escape closes the top layer too.
+  const layers = [
+    { el: () => document.querySelector('.gal-switch.open'), close: n => { n.classList.remove('open'); n.querySelector('.gs-cur')?.setAttribute('aria-expanded', 'false'); } },
+    { el: () => document.querySelector('details.pop[open], details.override[open]'), close: n => n.removeAttribute('open') },
+  ];
+  let eat = 0;
+  const outside = e => { for (const L of layers) { const n = L.el(); if (n && !n.contains(e.target)) return [L, n]; } };
+  document.addEventListener('pointerdown', e => { const h = outside(e); if (!h) return; h[0].close(h[1]); eat = Date.now(); e.stopImmediatePropagation(); }, true);
+  document.addEventListener('click', e => { if (Date.now() - eat < 700) { eat = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; for (const L of layers) { const n = L.el(); if (n) { L.close(n); e.stopImmediatePropagation(); return; } } }, true);
+}
 const bg = HAS_DOM ? mountGallery($('#bg'), [], openFocus) : null;
 function bgSet(items, mode) {
   if (items) bg?.set(items);
@@ -511,13 +587,13 @@ function collection() {
   return out.sort((x, y) => TIERS.indexOf(x.tier) - TIERS.indexOf(y.tier));
 }
 let gradeFilter = null;
+const GALS = [['0', 'Classic', 'Staggered wall'], ['1', 'Mosaic', 'Bento tiles'], ['2', 'Depth', 'Layered sizes'], ['3', 'Float', 'Gentle bob'], ['4', 'Breathe', 'Slow swell'], ['5', 'Vinyl shelf', 'Pull out a record'], ['6', 'CD rack', 'Pull out a case']];
 function home() {
   const mine = collection();
   const shown = () => gradeFilter ? mine.filter(x => x.tier === gradeFilter) : mine;
   const counts = Object.fromEntries(TIERS.map(t => [t, mine.filter(x => x.tier === t).length]));
   view.innerHTML = `<section class="overlay home-ui">
-    ${mine.length ? `<div class="home-title"><h1>Your collection</h1>
-      <p>${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.</p>${prefs.last ? `<a class="ap-primary" style="margin-top:14px" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume">Resume · ${esc(prefs.last.name)}</a>` : ''}</div>` : `<div class="hero">
+    ${mine.length ? '' : `<div class="hero">
       <span class="hero-kick">MusicRank</span>
       <h1>Rank every song.<br><em>Own every album.</em></h1>
       <p>Grade an artist's songs from S to F and watch their albums sort themselves.</p>
@@ -525,13 +601,27 @@ function home() {
         <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
         <ul class="suggest" role="listbox" hidden></ul></form>
       <div class="hero-chips">${SUGGESTED.slice(0, 5).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></div>`}
-    ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
-  </section><div class="gal-switch" role="group" aria-label="Gallery style">${[['1', 'Mosaic'], ['2', 'Depth'], ['3', 'Float'], ['4', 'Breathe']].map(([n, l]) => `<button type="button" data-gal="${n}" title="${l}">${l}</button>`).join('')}</div><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
+    <div class="home-bar">
+      ${mine.length ? `<div class="hb-l"><div class="hb-t"><b>Your collection</b><span class="hb-sub">${mine.length} graded album${mine.length === 1 ? '' : 's'} · <i class="hb-hint">drag to explore</i></span></div>${prefs.last ? `<a class="hb-resume" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume">Resume · ${esc(prefs.last.name)}</a>` : ''}</div>
+      <nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : '<div></div><div></div>'}
+      <div class="gal-switch" role="group" aria-label="Gallery style"><button type="button" class="gs-cur" aria-haspopup="true" aria-expanded="false"><span>View</span><b class="gs-name">Classic</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 7.5 3-3 3 3"/></svg></button><div class="gs-menu" role="menu">${GALS.map(([n, l, d]) => `<button type="button" role="menuitem" data-gal="${n}">${l}<small>${d}</small></button>`).join('')}</div></div>
+    </div>
+  </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
   ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
-  const curGal = () => +(new URLSearchParams(location.search).get('gallery') || prefs.gal || 1);
-  const markGal = () => view.querySelectorAll('[data-gal]').forEach(b => b.classList.toggle('on', +b.dataset.gal === curGal()));
+  const curGal = () => bg?.variant?.() ?? 0;
+  const markGal = () => {
+    const v = curGal(), g = view.querySelector('.gal-switch');
+    view.querySelectorAll('[data-gal]').forEach(b => b.classList.toggle('on', +b.dataset.gal === v));
+    g.querySelector('.gs-name').textContent = GALS[v][1];
+    const h = view.querySelector('.hb-hint'); if (h) h.textContent = v >= 5 ? 'hover to pull one out' : 'drag to explore';
+  };
   markGal();
-  view.querySelector('.gal-switch').onclick = e => { const b = e.target.closest('[data-gal]'); if (!b) return; prefs.gal = +b.dataset.gal; save(); history.replaceState(null, '', location.pathname + location.hash); bg?.style(prefs.gal); markGal(); };
+  view.querySelector('.gal-switch').onclick = e => {
+    const g = e.currentTarget;
+    if (e.target.closest('.gs-cur')) { const o = g.classList.toggle('open'); g.querySelector('.gs-cur').setAttribute('aria-expanded', o); return; }
+    const b = e.target.closest('[data-gal]'); if (!b) return;
+    prefs.galv = +b.dataset.gal; save(); history.replaceState(null, '', location.pathname + location.hash); bg?.style(prefs.galv); markGal(); g.classList.remove('open');
+  };
   const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
   view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });
   if (gradeFilter && !counts[gradeFilter]) gradeFilter = null;
@@ -609,11 +699,13 @@ function wirePanel(startOpen) {
   panelOff?.();
   const panel = view.querySelector('.home-panel'), inner = panel.querySelector('.hp-inner'), hint = view.querySelector('.more-hint');
   const BACK = 220;
+  const scrim = document.createElement('div'); scrim.className = 'hp-scrim'; view.appendChild(scrim); scrim.onclick = () => setOpen(false);
   let up = 0, open = false, idle;
   const setOpen = (o, quiet) => {
     open = o; up = 0;
     panel.classList.toggle('open', o); panel.setAttribute('aria-hidden', String(!o));
     document.body.classList.toggle('panel-open', o);
+    $('#bg').inert = o; view.querySelector('.home-ui')?.toggleAttribute('inert', o);
     bgSet(null, o ? 'ambient' : 'explore');
     if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
     // Once you close the sheet, scrolling goes back to the gallery for the rest of the visit.
@@ -656,7 +748,7 @@ function wirePanel(startOpen) {
     home();
   });
   inner.tabIndex = -1;
-  panelOff = () => { removeEventListener('wheel', onWheel); removeEventListener('keydown', onKey); clearTimeout(idle); document.body.classList.remove('panel-open'); panelOff = null; };
+  panelOff = () => { removeEventListener('wheel', onWheel); removeEventListener('keydown', onKey); clearTimeout(idle); document.body.classList.remove('panel-open'); $('#bg').inert = false; panelOff = null; };
   if (startOpen) setOpen(true, true);
 }
 
@@ -1069,6 +1161,7 @@ async function route() {
   document.body.classList.toggle('calm', prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches);
   closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
+  $('#bg').inert = !document.body.classList.contains('is-home'); // the gallery belongs to the home screen: never reachable from any other page
   document.body.classList.toggle('on-artist', kind === 'artist');
   document.body.classList.toggle('on-search', ['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
   if (!['artist', 'search', 'album', 'stats', 'compare', 'u'].includes(kind)) document.body.classList.add('explore');
@@ -1101,5 +1194,12 @@ document.addEventListener('click', e => {
   img.style.viewTransitionName = 'cover';
 }, true);
 $('#home').onclick = e => { e.preventDefault(); location.hash = ''; };
+let navs = 0; addEventListener('hashchange', () => navs++);
+// A press on the empty frosted backdrop beside a page closes it: back where you came from, else home.
+document.addEventListener('click', e => {
+  const b = document.body.classList; if (b.contains('is-home') || b.contains('modal-open') || e.defaultPrevented) return;
+  const t = e.target; if (!(t === document.body || t === document.documentElement || t === view || t.id === 'bg' || t.classList?.contains('overlay'))) return;
+  navs > 0 ? history.back() : (location.hash = '');
+});
 addEventListener('hashchange', route);
 route();
