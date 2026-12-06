@@ -17,8 +17,9 @@ const scoreTier = s => s == null ? null : TIERS[Math.min(5, Math.max(0, Math.rou
 const KEY = 'musicrank:v1';
 let store;
 try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { store = {}; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch {} if (typeof onSaved === 'function') onSaved(); }; // onSaved: sync.js
 const prefs = (store._prefs ||= { deluxe: false });
+MR.migrateHidden(store); // hidden albums now live on each artist so they back up and sync
 function artistState(id) {
   const s = (store[id] ||= {});
   s.name ||= ''; s.art ||= ''; s.tiers ||= {};
@@ -182,7 +183,7 @@ function uniqueSongs(trackLists) {
   return trackLists.flat().filter(t => { const k = songKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 // Albums only by default; the toggle adds EPs and singles to the review flow and rankings.
-const scopeOf = (st, d) => st.withSingles ? d.albums.filter(a => a.kind !== 'other') : d.main;
+const scopeOf = (st, d) => (st.withSingles ? d.albums.filter(a => a.kind !== 'other') : d.main).filter(a => !st.hidden?.[albumKey(a)]);
 
 // ---------- album rating: auto from songs, optional override ----------
 function albumRating(st, a, tracks) {
@@ -348,7 +349,19 @@ const rail = (() => {
     hide() { el.classList.remove('on', 'live'); seek = null; },
   };
 })();
-function mountGallery(root, items, onPick) {
+// Albums you've hidden: gone from the gallery, your rankings, stats, shared profile and the artist's pages.
+// Stored on the artist (st.hidden, keyed by base title so every edition goes together), so backups and sync carry them.
+const hideKeyOf = it => it.key || 'a:' + baseTitle(it.name);
+const isHidden = it => !!store[it.artistId]?.hidden?.[hideKeyOf(it)];
+function setHidden(artistId, k, name, artist, on) {
+  const st = artistState(artistId);
+  if (on) (st.hidden ||= {})[k] = { n: String(name).slice(0, 120), a: String(artist || st.name || '').slice(0, 120) };
+  else if (st.hidden) { delete st.hidden[k]; if (!Object.keys(st.hidden).length) delete st.hidden; }
+  save();
+}
+const hiddenList = () => Object.entries(store).flatMap(([id, st]) => id === '_prefs' ? [] : Object.entries(st?.hidden || {}).map(([k, v]) => ({ id, k, n: v.n, a: v.a || st.name || '' })));
+function mountGallery(root, all, onPick) {
+  let items = all.filter(x => !isHidden(x));
   root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
   const stage = root.children[0], glow = root.children[1];
   // The field repeats the whole collection as a G x GR block, so every album shows once per block
@@ -363,6 +376,8 @@ function mountGallery(root, items, onPick) {
   let touched = -1e9; const poke = () => { touched = performance.now(); };
   // Look-and-feel variants (1 mosaic, 2 depth, 3 float, 4 breathe). Every one keeps a fixed gutter between
   // tiles so nothing ever overlaps; there is no cursor spotlight.
+  // Classic only: a soft size nudge by grade. Base scale tops out at .92, so even an S (x1.1) stays inside its cell's gutter.
+  const TIER_SIZE = { S: 1.1, A: 1.05, B: 1, C: .95, D: .9, F: .86 };
   const SMALL = 6; // only genuinely tiny sets (1-5 covers) get a finite centered layout instead of an endless tiling
   const galPick = () => { const v = parseInt(new URLSearchParams(location.search).get('gallery') ?? prefs.galv ?? 0, 10); return Number.isFinite(v) ? Math.min(6, Math.max(0, v)) : 0; };
   let variant = galPick(); // 0 Classic (default), 1 Mosaic, 2 Depth, 3 Float, 4 Breathe
@@ -426,7 +441,7 @@ function mountGallery(root, items, onPick) {
       const m = Math.max(5, Math.min(14, Math.floor((H - 300) / 33)));
       groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
     }
-    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', '230px');
+    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? '290px' : '230px');
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
@@ -437,7 +452,7 @@ function mountGallery(root, items, onPick) {
         const url = esc(art(it.img, 300));
         b.style.setProperty('--cv', `url("${url}")`);
         if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
-        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img alt="" src="${url}"><span class="rec-t">${esc(it.name)}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
+        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img class="rec-chip" alt="" src="${url}"><span class="rec-t"><b>${esc(it.name)}</b><i>${esc(it.artist)}</i></span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);
       }
       inner.appendChild(row);
@@ -456,7 +471,15 @@ function mountGallery(root, items, onPick) {
   }
   shelf.addEventListener('pointerover', e => { const r = e.target.closest('.rec'); if (r && !r.contains(e.relatedTarget)) aim(r); });
   shelf.addEventListener('focusin', e => { const r = e.target.closest('.rec'); if (r) aim(r); });
-  shelf.addEventListener('click', e => { const b = e.target.closest('.rec'); if (b && shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face')); });
+  const noHover = matchMedia('(hover: none)');
+  const unpull = () => shelf.querySelectorAll('.rec.on').forEach(r => r.classList.remove('on'));
+  shelf.addEventListener('click', e => {
+    const b = e.target.closest('.rec');
+    if (!b) { unpull(); return; }
+    // Touch has no hover: the first tap pulls the record out, the second opens it.
+    if (noHover.matches && !b.classList.contains('on')) { unpull(); aim(b); b.classList.add('on'); return; }
+    if (shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face'));
+  });
   function frame() {
     if (!root.isConnected) return;
     const still = calm(), now = performance.now(), idle = now - touched;
@@ -485,7 +508,7 @@ function mountGallery(root, items, onPick) {
           if (inF) { s.role = k === ax && rr === ay ? 'feature' : 'void'; s.big = s.role === 'feature'; }
           s.sc = 1; s.jx = s.jy = 0; s.depth = s.big ? 2 : 1;
         } else if (variant === 0) {
-          s.sc = .84 + r3 * .16; s.jx = (r1 - .5) * 12; s.jy = (r2 - .5) * 12; s.depth = 1;
+          s.sc = .8 + r3 * .12; s.jx = (r1 - .5) * 12; s.jy = (r2 - .5) * 12; s.depth = 1;
           s.coff = rnd(k, 0, 11) * cell * .5; // whole columns sit at different heights: a staggered wall that can never collide
         } else if (variant === 2) {
           s.depth = r3 < .34 ? 0 : r3 < .68 ? 1 : 2; s.sc = [.62, .8, 1][s.depth];
@@ -503,7 +526,7 @@ function mountGallery(root, items, onPick) {
       if (s.role === 'void') continue;
       const stag = variant <= 1 ? 0 : (mod(rr, 2) ? cell / 2 : 0);
       let x = sx + stag + s.jx, y = sy + s.jy + (variant === 0 ? s.coff : 0);
-      let sz = (s.big ? 2 * cell - 34 : T) * s.sc, cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
+      let sz = (s.big ? 2 * cell - 34 : T) * s.sc * (variant === 0 ? TIER_SIZE[s.item?.tier] || 1 : 1), cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
       if (!still) {
         if (variant === 3) cy += Math.sin(now / 1200 + s.ph) * 3;
         if (variant === 4) sz *= .94 + .06 * Math.sin(now / 1700 + (k + rr) * .55);
@@ -540,7 +563,7 @@ function mountGallery(root, items, onPick) {
   root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
   new ResizeObserver(build).observe(root);
   build(); frame();
-  return { variant: () => variant, style(n) { variant = n; shelfSig = ''; build(); }, set(list) { items = list; ver++; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
+  return { variant: () => variant, style(n) { variant = n; shelfSig = ''; build(); }, refresh() { this.set(all); }, set(list) { all = list; items = list.filter(x => !isHidden(x)); ver++; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
 }
 // Everything behind an open modal is inert: no clicks, no focus, no screen-reader reach.
 function inertBg(on, keep) { [...document.body.children].forEach(n => { if (n === keep || n.matches('script,.toast')) return; n.toggleAttribute('inert', on); }); }
@@ -550,12 +573,16 @@ function openFocus(it, from) {
   const o = document.createElement('div'); o.className = 'g-focus'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', it.name);
   o.innerHTML = `<div class="gf-scrim"></div><figure><img src="${esc(art(it.img, 600))}" alt=""></figure>
     <div class="gf-cap"><h3></h3><p>${it.tier ? `<span class="badge t-${it.tier}">${it.tier}</span> ` : ''}${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
-    <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button">Close</button></div></div>`;
+    <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button" data-hide>Hide album</button><button type="button" data-close>Close</button></div></div>`;
   document.body.appendChild(o); inertBg(true, o);
   const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); inertBg(false); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
   const esc_ = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', esc_);
-  o.querySelector('.gf-scrim').onclick = o.querySelector('button').onclick = close;
+  o.querySelector('.gf-scrim').onclick = o.querySelector('[data-close]').onclick = close;
+  o.querySelector('[data-hide]').onclick = () => {
+    setHidden(it.artistId, hideKeyOf(it), it.name, it.artist, true); bg?.refresh(); close();
+    toast(`Hidden “${it.name}”`, { label: 'Undo', fn: () => { setHidden(it.artistId, hideKeyOf(it), it.name, it.artist, false); bg?.refresh(); home(); } });
+  };
   o.querySelectorAll('a').forEach(a => a.onclick = () => { inertBg(false); o.remove(); document.removeEventListener('keydown', esc_); });
   requestAnimationFrame(() => {
     o.classList.add('on');
@@ -593,13 +620,13 @@ function collection() {
   for (const [id, st] of Object.entries(store)) {
     if (id === '_prefs' || !st?.tiers) continue;
     const raw = pget('raw' + id, 365 * DAY); if (!raw) continue;
-    const seen = new Set();
+    const seen = new Set(), hid = st.hidden || {};
     raw.results.filter(r => r.wrapperType === 'collection' && String(r.artistId) === String(id) && kindOf(r) !== 'other').forEach(a => {
-      const key = albumKey(a); if (seen.has(key)) return; seen.add(key);
+      const key = albumKey(a); if (seen.has(key) || hid[key]) return; seen.add(key);
       const eds = raw.results.filter(r => r.wrapperType === 'collection' && albumKey(r) === key);
       const tracks = (eds.map(e => pget('c' + e.collectionId, 365 * DAY)).find(Boolean)) || [];
       const r = albumRating(artistState(id), a, tracks);
-      if (r.final) out.push(itemOf(a, r.final));
+      if (r.final) out.push({ ...itemOf(a, r.final), key });
     });
   }
   return out.sort((x, y) => TIERS.indexOf(x.tier) - TIERS.indexOf(y.tier));
@@ -685,8 +712,9 @@ function homePanel(mine) {
         <a href="#/album/${x.artistId}/${x.id}" title="${esc(x.name)} · ${esc(x.artist)}"><img src="${esc(art(x.img, 200))}" alt="${esc(x.name)}" loading="lazy"></a>`).join('')}</div></div>`).join('')
         : `<div class="hp-empty">Nothing ranked yet. Grade an artist's songs and their albums sort into S through F here.
             <button type="button" class="hp-demo" data-demo="load">Load sample ratings</button></div>`}</section>
+      ${hiddenList().length ? `<section class="hp-card"><h2>Hidden albums</h2><ul class="hp-hidden">${hiddenList().map(h => `<li><span><b>${esc(h.n)}</b>${esc(h.a)}</span><button type="button" data-unhide="${esc(h.id + '|' + h.k)}">Show again</button></li>`).join('')}</ul></section>` : ''}
       ${prefs.last ? `<a class="hp-resume" href="#/album/${prefs.last.artistId}/${prefs.last.cid}/resume"><span>Resume</span><b>${esc(prefs.last.name)}</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a>` : ''}
-      <div class="hp-tools"><a href="#/stats">Stats</a><a href="#/compare">Compare artists</a><button type="button" data-tool="share">Share profile</button><button type="button" data-tool="export">Export backup</button><button type="button" data-tool="import">Import backup</button><input type="file" accept="application/json,.json" data-tool="importfile" hidden></div>
+      <div class="hp-tools"><a href="#/stats">Stats</a><a href="#/compare">Compare artists</a>${window.MR_CONFIG?.supabaseUrl ? '<a href="#/people">People</a><a href="#/me">My profile</a>' : ''}<button type="button" data-tool="share">Share profile</button><button type="button" data-tool="export">Export backup</button><button type="button" data-tool="import">Import backup</button><input type="file" accept="application/json,.json" data-tool="importfile" hidden></div>
       <p class="hp-foot"><label class="switch"><input type="checkbox" data-calm ${(prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'checked' : ''}><span></span>Reduce motion</label></p>
       ${prefs.demo?.length ? `<p class="hp-foot"><button type="button" class="hp-link" data-demo="clear">Remove sample ratings</button></p>` : ''}
     </div>
@@ -757,6 +785,7 @@ function wirePanel(startOpen) {
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
   panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); document.body.classList.toggle('calm', e.target.checked); };
   wireTools(panel);
+  panel.querySelectorAll('[data-unhide]').forEach(b => b.onclick = () => { const [id, ...k] = b.dataset.unhide.split('|'), st = store[id]; delete st?.hidden?.[k.join('|')]; if (st && !Object.keys(st.hidden || {}).length) delete st.hidden; save(); bg?.refresh(); home(); });
   const hs = view.querySelector('.hero-search'); if (hs) attachSuggest(hs, hs.querySelector('input'), hs.querySelector('.suggest'));
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
@@ -822,7 +851,7 @@ async function search(q) {
   // Fill the page with what matters: the best match's full albums, newest first, each linking to its page.
   try {
     const { albums } = await getDiscography(top.artistId);
-    const full = albums.filter(x => x.kind === 'album').sort((x, y) => (y.firstDate || '').localeCompare(x.firstDate || '')).slice(0, 12);
+    const full = albums.filter(x => x.kind === 'album' && !isHidden({ artistId: top.artistId, key: albumKey(x) })).sort((x, y) => (y.firstDate || '').localeCompare(x.firstDate || '')).slice(0, 12);
     const sec = view.querySelector('.sr');
     if (full.length && sec && view.querySelector('.sr-top')?.getAttribute('href') === `#/artist/${top.artistId}`) {
       const box = document.createElement('div');
@@ -888,15 +917,16 @@ async function artistPage(id, tab = 'albums', sub) {
   const tierFor = a => { const i = main.indexOf(a); return i >= 0 ? ratings[i].final : tierOf(st, 'albums', albumKey(a)); };
 
   if (tab === 'albums') {
-    const kind = sub || 'album';
-    const counts = Object.fromEntries(KINDS.map(([k]) => [k, albums.filter(a => a.kind === k).length]));
+    const kind = sub || 'album', isHid = a => !!st.hidden?.[albumKey(a)], hid = albums.filter(isHid), vis = albums.filter(a => !isHid(a));
+    const counts = Object.fromEntries(KINDS.map(([k]) => [k, vis.filter(a => a.kind === k).length]));
     $('#chips').innerHTML = KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
-      `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('');
-    const shown = albums.filter(a => a.kind === kind);
-    el.innerHTML = shown.length ? `<div class="grid">${shown.map(a => { const t = tierFor(a); return `<a class="card" href="#/album/${id}/${a.collectionId}"><figure>
-      <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div><div class="s">${year(a.firstDate || a.releaseDate)}</div></div>${t ? `<span class="badge2 t-${t}">${t}</span>` : ''}</div></a>`; }).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
+      `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('')
+      + (hid.length ? `<a class="chipf ${kind === 'hidden' ? 'on' : ''}" href="#/artist/${id}/albums/hidden">Hidden <span>${hid.length}</span></a>` : '');
+    const shown = kind === 'hidden' ? hid : vis.filter(a => a.kind === kind);
+    el.innerHTML = shown.length ? `<div class="grid">${shown.map(a => { const t = tierFor(a); return `<a class="card ${isHid(a) ? 'is-hidden' : ''}" href="#/album/${id}/${a.collectionId}"><figure>
+      <img loading="lazy" src="${esc(art(a.artworkUrl100, 300))}" alt=""></figure><div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div><div class="s">${isHid(a) ? 'Hidden' : year(a.firstDate || a.releaseDate)}</div></div>${t ? `<span class="badge2 t-${t}">${t}</span>` : ''}</div></a>`; }).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
     bgSet(null, 'ambient');
-  } else bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierFor(a))), 'ambient');
+  } else bgSet(albums.filter(a => a.kind === 'album' && !st.hidden?.[albumKey(a)]).map(a => itemOf(a, tierFor(a))), 'ambient');
 
   if (tab === 'rank') {
     const ranked = rankAlbums(st, main, lists);
@@ -1001,7 +1031,7 @@ async function albumPage(artistId, cid, resume) {
   const pos = i >= 0 ? `${seq === main && !st.withSingles ? 'Album' : 'Release'} ${i + 1} of ${seq.length}` : '';
   const editions = [...album.eds].sort((a, b) => a.trackCount - b.trackCount);
   const edLabel = (e, n) => n === 0 ? `Standard · ${e.trackCount}` : `Deluxe · ${e.trackCount}`;
-  const ak = albumKey(album);
+  const ak = albumKey(album), hiddenNow = !!st.hidden?.[ak];
 
   const editionChips = new Set(editions.map(e => e.trackCount)).size > 1
     ? `<div class="chips">${[...new Map(editions.map(e => [e.trackCount, e])).values()].map((e, n) => `<a class="chipf ${e.trackCount === album.trackCount ? 'on' : ''}" href="#/album/${artistId}/${e.collectionId}">${edLabel(e, n)}</a>`).join('')}</div>` : '';
@@ -1022,8 +1052,13 @@ async function albumPage(artistId, cid, resume) {
       <div class="tile b-listen"><div class="eyebrow">Listen on</div>${listenLinks(album.artistName, album.collectionName, album.collectionViewUrl).replace('<span class="muted">Listen on</span>', '')}</div>
     </section>
     <div class="album-rest">
+      ${hiddenNow ? `<div class="tile b-hidden"><span>This album is hidden from your collection.</span><button type="button" class="pill" data-act="unhide">Show again</button></div>` : ''}
       <div class="tile b-tracks"><div class="tile-head"><h2>Tracks</h2><span class="tile-tools"><button type="button" class="pill" data-act="qr">Quick rate</button><button type="button" class="pill" data-act="h2h">Head to head</button></span></div>
         <ul class="list">${tracks.map((t, n) => songRow(t, st, String(n + 1).padStart(2, '0'))).join('')}</ul></div>
+      <div class="tile b-notes"><div class="tile-head"><h2>Your notes</h2><span class="eyebrow" id="nCount"></span></div>
+        <textarea id="note" rows="3" maxlength="${MR.NOTE_MAX}" placeholder="A line or two on what this album means to you…" aria-label="Your notes on this album">${esc(st.notes?.[ak] || '')}</textarea>
+        <p class="muted small">Private unless you publish a profile with notes included.</p></div>
+      <div class="tile b-more"><button type="button" class="pill" data-act="${hiddenNow ? 'unhide' : 'hide'}">${hiddenNow ? 'Show in my collection' : 'Hide this album'}</button><span class="muted small">Hidden albums leave the gallery, rankings, stats and shared profiles. Nothing is deleted.</span></div>
       ${next ? `<a class="tile b-next" href="#/album/${artistId}/${next.collectionId}"><span class="eyebrow">Next album</span><b>${esc(next.collectionName)}</b><span class="arrow">→</span></a>`
         : `<a class="tile b-next" href="#/artist/${artistId}/rank"><span class="eyebrow">That's the latest</span><b>See your ranking</b><span class="arrow">→</span></a>`}
     </div></div>`;
@@ -1047,6 +1082,17 @@ async function albumPage(artistId, cid, resume) {
   const afterGrade = () => { prefs.last = { artistId, cid: album.collectionId, name: album.collectionName }; save(); renderVerdict(); };
   const refresh = () => albumPage(artistId, cid);
   wireSongRows($('.list'), tracks, st, afterGrade);
+  const note = $('#note'), cnt = $('#nCount'), showCnt = () => { cnt.textContent = note.value.trim() ? `${note.value.length}/${MR.NOTE_MAX}` : ''; };
+  showCnt(); let nt;
+  const saveNote = () => { const v = MR.cleanNote(note.value); if (v) (st.notes ||= {})[ak] = v; else if (st.notes) { delete st.notes[ak]; if (!Object.keys(st.notes).length) delete st.notes; } st.name ||= album.artistName; save(); };
+  note.oninput = () => { showCnt(); clearTimeout(nt); nt = setTimeout(saveNote, 600); };
+  note.onblur = () => { clearTimeout(nt); if (MR.cleanNote(note.value) !== (st.notes?.[ak] || '')) saveNote(); };
+  addEventListener('pagehide', () => { clearTimeout(nt); saveNote(); }, { once: true });
+  view.querySelectorAll('[data-act=hide],[data-act=unhide]').forEach(b => b.onclick = () => {
+    const on = b.dataset.act === 'hide'; st.name ||= album.artistName; setHidden(artistId, ak, album.collectionName, album.artistName, on);
+    toast(on ? `Hidden “${album.collectionName}”` : 'Shown again', { label: 'Undo', fn: () => { setHidden(artistId, ak, album.collectionName, album.artistName, !on); albumPage(artistId, cid); } });
+    albumPage(artistId, cid);
+  });
   view.querySelector('[data-act=qr]').onclick = () => quickRate({ tracks, st, artistId, album, onDone: refresh });
   view.querySelector('[data-act=h2h]').onclick = () => headToHead({ tracks, st, artistId, album, onDone: refresh });
   if (resume === 'resume') {
@@ -1178,11 +1224,11 @@ async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
   document.body.classList.toggle('calm', prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches);
   closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
-  document.body.classList.toggle('is-home', !['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
+  document.body.classList.toggle('is-home', !['search', 'artist', 'album', 'stats', 'compare', 'u', 'people', 'p', 'me'].includes(kind));
   $('#bg').inert = !document.body.classList.contains('is-home'); // the gallery belongs to the home screen: never reachable from any other page
   document.body.classList.toggle('on-artist', kind === 'artist');
-  document.body.classList.toggle('on-search', ['search', 'artist', 'album', 'stats', 'compare', 'u'].includes(kind));
-  if (!['artist', 'search', 'album', 'stats', 'compare', 'u'].includes(kind)) document.body.classList.add('explore');
+  document.body.classList.toggle('on-search', ['search', 'artist', 'album', 'stats', 'compare', 'u', 'people', 'p', 'me'].includes(kind));
+  if (!['artist', 'search', 'album', 'stats', 'compare', 'u', 'people', 'p', 'me'].includes(kind)) document.body.classList.add('explore');
   const render = async () => {
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
@@ -1191,6 +1237,9 @@ async function route() {
     else if (kind === 'stats') statsPage();
     else if (kind === 'compare') comparePage(a, b);
     else if (kind === 'u') await profilePage(a);
+    else if (kind === 'people' && typeof peoplePage === 'function') await peoplePage(decodeURIComponent(a || ''));
+    else if (kind === 'p' && typeof publicProfilePage === 'function') await publicProfilePage(decodeURIComponent(a || ''));
+    else if (kind === 'me' && typeof myProfilePage === 'function') await myProfilePage();
     else home();
   } catch (e) { console.error(e); view.innerHTML = `<p class="muted">Couldn't reach the music catalog. Try again in a moment.</p>`; }
   };
@@ -1220,4 +1269,4 @@ document.addEventListener('click', e => {
   navs > 0 ? history.back() : (location.hash = '');
 });
 addEventListener('hashchange', route);
-route();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', route); else route(); // later scripts (sync, people) register first

@@ -61,7 +61,7 @@ test('profile pack/unpack and base64url round-trip', () => {
   assert.ok(!/[+/=]/.test(enc));
   const back = MR.unpackProfile(JSON.parse(MR.fromB64url(enc)));
   assert.equal(back.title, 'Mine'); assert.equal(back.items.length, 2);
-  assert.ok(back.items[0].img.endsWith('/100x100bb.jpg')); assert.equal(back.items[1].img, 'https://x/y.jpg');
+  assert.ok(back.items[0].img.endsWith('/100x100bb.jpg')); assert.equal(back.items[1].img, ''); // a link can never make the viewer's browser fetch someone else's URL
   assert.equal(MR.unpackProfile({ v: 2 }), null);
   assert.equal(MR.fromB64url(MR.toB64url('héllo ✓')), 'héllo ✓');
 });
@@ -73,4 +73,37 @@ test('computeStats', () => {
   assert.equal(s.totalSongs, 6); assert.equal(s.totalAlbums, 3); assert.equal(s.topArtists[0].name, 'A');
   assert.equal(s.bestDecade.decade, 2010); assert.equal(s.dist.albums.S, 1); assert.equal(s.favorite, 'S');
   assert.equal(s.bestArtists.length, 1);
+});
+
+test('hidden albums and notes survive backup merge and legacy migration', () => {
+  const mine = { 7: { name: 'A', tiers: { albums: {}, songs: { S: ['s:x'] } } } };
+  const incoming = { 7: { tiers: { songs: {} }, hidden: { 'a:foo': { n: 'Foo', a: 'A' }, bad: { n: 'x' } }, notes: { 'a:foo': '  Great  ', 'a:bar': 5 } } };
+  const m = MR.mergeStores(mine, incoming);
+  assert.deepEqual(Object.keys(m[7].hidden), ['a:foo']); assert.equal(m[7].notes['a:foo'], 'Great'); assert.equal(m[7].notes['a:bar'], undefined);
+  const store = { _prefs: { hidden: { '9|abbey road': { n: 'Abbey Road', a: 'Beatles' }, 'junk': {} } } };
+  assert.ok(MR.migrateHidden(store)); assert.equal(store._prefs.hidden, undefined);
+  assert.ok(MR.isHiddenIn(store, '9', 'abbey road')); assert.ok(!MR.isHiddenIn(store, '9', 'let it be'));
+  assert.equal(MR.cleanNote('x'.repeat(900)).length, MR.NOTE_MAX); assert.equal(MR.cleanNote(null), '');
+  assert.equal(MR.makeBackup(m).data[7].notes['a:foo'], 'Great');
+});
+
+test('taste match compares only shared albums', () => {
+  const mine = [{ artist: 'Radiohead', name: 'OK Computer', tier: 'S' }, { artist: 'Radiohead', name: 'Kid A', tier: 'A' }, { artist: 'Drake', name: 'Views', tier: 'F' }];
+  const theirs = [{ artist: 'radiohead', name: 'OK Computer (Deluxe)', tier: 'S' }, { artist: 'Radiohead', name: 'Kid A', tier: 'C' }, { artist: 'Drake', name: 'Views', tier: 'S' }, { artist: 'Other', name: 'Nope', tier: 'S' }];
+  const m = MR.tasteMatch(mine, theirs);
+  assert.equal(m.shared.length, 3); assert.equal(m.agree.length, 1); assert.equal(m.differ[0].name, 'Views');
+  assert.equal(m.score, Math.round(100 * (1 - (0 + 2 + 5) / 15)));
+  assert.equal(MR.tasteMatch(mine, [{ artist: 'Z', name: 'Z', tier: 'S' }]).score, null);
+});
+
+test('published profile data: packing, strict cleaning, handles', () => {
+  const items = [{ artist: 'A', name: 'B', tier: 'S', img: 'https://is3-ssl.mzstatic.com/image/thumb/Music1/v4/aa/f.jpg/100x100bb.jpg', key: 'a:b', artistId: 1 },
+    { artist: 'A', name: 'C', tier: 'Q', img: '', key: 'a:c' }];
+  const pub = MR.packPublished(items, x => x.key === 'a:b' ? 'my note' : '');
+  assert.equal(pub.length, 1); assert.equal(pub[0].x, 'my note'); assert.ok(!MR.packPublished(items, null)[0].x);
+  const back = MR.cleanPublished([...pub, { a: 1, n: 'x', t: 'S' }, { a: 'e', n: 'v', t: 'S', i: '../../evil', x: '<img src=x onerror=alert(1)>' }, null, 'str']);
+  assert.equal(back.length, 2); assert.ok(back[0].img.startsWith('https://is1-ssl.mzstatic.com/image/thumb/Music1/'));
+  assert.equal(back[1].img, ''); assert.equal(back[1].note, '<img src=x onerror=alert(1)>'); // kept as text; the UI escapes it
+  assert.deepEqual(MR.cleanPublished('nope'), []);
+  assert.equal(MR.validHandle(' @Vinyl_Dad '), 'vinyl_dad'); assert.equal(MR.validHandle('ab'), null); assert.equal(MR.validHandle('admin'), null); assert.equal(MR.validHandle('a b c'), null);
 });
