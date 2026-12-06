@@ -588,3 +588,10 @@ body.on-artist::after,body.on-album::after{display:none}
 body.on-search{background:transparent}
 .hero-search{z-index:6}.hero-chips{position:relative;z-index:1}
 .hero-search .suggest{background:rgba(36,36,44,.94)}
+body.calm *,body.calm *::before,body.calm *::after{animation:none!important}
+body.calm .hero h1 em{background-position:0 0}
+@media(max-width:600px){
+  .tabs.seg button{padding:8px 12px;font-size:13px}
+  .hero-chips a:nth-child(n+4){display:none}
+  .hero h1{font-size:clamp(36px,11vw,52px)}
+}

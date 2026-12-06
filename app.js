@@ -568,7 +568,7 @@ function wirePanel(startOpen) {
     rail.show(inner.scrollTop / max, inner.clientHeight / inner.scrollHeight, f => inner.scrollTop = f * max, moving);
   };
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
-  panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); };
+  panel.querySelector('[data-calm]').onchange = e => { prefs.calm = e.target.checked; save(); document.body.classList.toggle('calm', e.target.checked); };
   const hs = view.querySelector('.hero-search'); if (hs) attachSuggest(hs, hs.querySelector('input'), hs.querySelector('.suggest'));
   const f = panel.querySelector('.hp-search');
   attachSuggest(f, f.querySelector('input'), f.querySelector('.suggest'));
@@ -976,6 +976,7 @@ attachSuggest($('#searchForm'), $('#q'), $('#suggest'));
 // ---------- router ----------
 async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
+  document.body.classList.toggle('calm', prefs.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches);
   closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   document.body.classList.toggle('on-artist', kind === 'artist');
