@@ -272,7 +272,7 @@ async function galleryCovers() {
 function mountGallery(root, items, onPick) {
   root.innerHTML = '<div class="g-stage"></div><div class="g-glow"></div>';
   const stage = root.firstChild, glow = root.lastChild;
-  let W, H, cell, cols, rows, slots = [], ox = Math.random() * 400, oy = Math.random() * 300, vx = 0, vy = 0, drag = null, moved = 0, mx = null, my = 0;
+  let explore = true, W, H, cell, cols, rows, slots = [], ox = Math.random() * 400, oy = Math.random() * 300, vx = 0, vy = 0, drag = null, moved = 0, mx = null, my = 0;
   const mod = (n, m) => ((n % m) + m) % m;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function build() {
@@ -283,12 +283,13 @@ function mountGallery(root, items, onPick) {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const el = document.createElement('button'); el.className = 'g-tile'; el.tabIndex = -1;
       const img = new Image(); img.alt = ''; img.draggable = false; img.onload = () => el.classList.add('in');
-      el.appendChild(img); stage.appendChild(el); slots.push({ el, img, r, c, key: null });
+      const badge = document.createElement('i'); badge.className = 'g-badge';
+      el.append(img, badge); stage.appendChild(el); slots.push({ el, img, badge, r, c, key: null });
     }
   }
   function frame() {
     if (!root.isConnected) return;
-    if (!drag) { ox += vx; oy += vy; vx *= .94; vy *= .94; if (!reduce && Math.abs(vx) + Math.abs(vy) < .08) ox -= .25; }
+    if (!drag) { ox += vx; oy += vy; vx *= .94; vy *= .94; if (!reduce && Math.abs(vx) + Math.abs(vy) < .08) ox -= explore ? .25 : .12; }
     const spanX = cols * cell, spanY = rows * cell, R = Math.min(W, H) * .55;
     for (const s of slots) {
       const sx = mod(s.c * cell + ox, spanX) - cell * 1.5, sy = mod(s.r * cell + oy, spanY) - cell * 1.5;
@@ -300,6 +301,7 @@ function mountGallery(root, items, onPick) {
         s.sc = [.8, .9, 1][mod(k * 7 + rr * 3, 3)];
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
+        s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
         s.el.style.visibility = it ? '' : 'hidden';
       }
       const cx = x + cell / 2, cy = y + cell / 2, nx = (cx - W / 2) / (W / 2), ny = (cy - H / 2) / (H / 2);
@@ -325,18 +327,18 @@ function mountGallery(root, items, onPick) {
   };
   root.addEventListener('pointerup', end); root.addEventListener('pointercancel', () => { drag = null; root.classList.remove('grab'); });
   root.addEventListener('pointerleave', () => { if (!drag) mx = null; glow.style.background = 'none'; });
-  root.addEventListener('wheel', e => { e.preventDefault(); ox -= e.deltaX; oy -= e.deltaY; vx = vy = 0; }, { passive: false });
+  root.addEventListener('wheel', e => { if (!explore) return; e.preventDefault(); ox -= e.deltaX; oy -= e.deltaY; vx = vy = 0; }, { passive: false });
   root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
   new ResizeObserver(build).observe(root);
   build(); frame();
-  return { set(list) { items = list; slots.forEach(s => s.key = null); } };
+  return { set(list) { items = list; slots.forEach(s => s.key = null); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
 }
 // Focus mode: the picked cover flies to the center, caption types out.
 function openFocus(it, from) {
   document.querySelector('.g-focus')?.remove();
   const o = document.createElement('div'); o.className = 'g-focus'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', it.name);
   o.innerHTML = `<div class="gf-scrim"></div><figure><img src="${esc(art(it.img, 600))}" alt=""></figure>
-    <div class="gf-cap"><h3></h3><p>${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
+    <div class="gf-cap"><h3></h3><p>${it.tier ? `<span class="badge t-${it.tier}">${it.tier}</span> ` : ''}${esc(it.artist)}${it.year ? ' · ' + it.year : ''}</p>
     <div class="gf-btns"><a class="gf-primary" href="#/album/${it.artistId}/${it.id}">Open album</a><a href="#/artist/${it.artistId}">Artist page</a><button type="button">Close</button></div></div>`;
   document.body.appendChild(o);
   const img = o.querySelector('img'), h3 = o.querySelector('h3'), close = () => { document.removeEventListener('keydown', esc_); o.classList.add('out'); setTimeout(() => o.remove(), 250); };
@@ -352,32 +354,58 @@ function openFocus(it, from) {
   });
 }
 
+// The gallery is the app: one persistent full-screen field behind every page.
+const HAS_DOM = typeof requestAnimationFrame === 'function';
+const bg = HAS_DOM ? mountGallery($('#bg'), [], openFocus) : null;
+function bgSet(items, mode) {
+  if (items) bg?.set(items);
+  bg?.mode(mode);
+  document.body.classList.toggle('explore', mode === 'explore');
+}
+const itemOf = (a, tier) => ({ name: a.collectionName.replace(/ - (Single|EP)$/i, ''), artist: a.artistName, artistId: a.artistId, id: a.collectionId, img: a.artworkUrl100, year: year(a.firstDate || a.releaseDate), tier });
+// Every album you've graded, across all artists, from the local ratings and cached catalog.
+function collection() {
+  const out = [];
+  for (const [id, st] of Object.entries(store)) {
+    if (id === '_prefs' || !st?.tiers) continue;
+    const raw = pget('raw' + id, 365 * DAY); if (!raw) continue;
+    const seen = new Set();
+    raw.results.filter(r => r.wrapperType === 'collection' && String(r.artistId) === String(id) && kindOf(r) !== 'other').forEach(a => {
+      const key = albumKey(a); if (seen.has(key)) return; seen.add(key);
+      const eds = raw.results.filter(r => r.wrapperType === 'collection' && albumKey(r) === key);
+      const tracks = (eds.map(e => pget('c' + e.collectionId, 365 * DAY)).find(Boolean)) || [];
+      const r = albumRating(artistState(id), a, tracks);
+      if (r.final) out.push(itemOf(a, r.final));
+    });
+  }
+  return out.sort((x, y) => TIERS.indexOf(x.tier) - TIERS.indexOf(y.tier));
+}
+let gradeFilter = null;
 function home() {
-  const mine = Object.entries(store).filter(([k, s]) => k !== '_prefs' && s.name);
-  const rated = s => Object.values(s.tiers?.songs || {}).reduce((n, a) => n + a.length, 0);
-  view.innerHTML = `<section class="gallery-hero"><div id="gallery" class="gallery" aria-label="Album gallery. Drag to explore."></div>
-    <div class="gh-top"><h1>Rank the music<br>you love.</h1><p class="lede">Drag to explore. Pick a record to open it.</p></div>
-    <form class="hero-search" id="heroForm"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
-    <input id="heroQ" type="search" placeholder="Search artists" autocomplete="off" required enterkeyhint="search"
-      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="heroSuggest" aria-label="Search for an artist">
-    <ul id="heroSuggest" class="suggest up" role="listbox" hidden></ul></form></section>
-    ${mine.length ? `<section class="shelf"><div class="shelf-head"><h2>Your artists</h2></div>
-      <div class="artists">${mine.map(([id, s]) => `<a class="acard" href="#/artist/${id}"><figure><img src="${esc(s.art)}" alt=""></figure>
-        <div class="t">${esc(s.name)}</div><div class="s">${rated(s)} song${rated(s) === 1 ? '' : 's'} rated</div></a>`).join('')}</div></section>` : ''}
-    <!-- Reserved: "Your playlists" shelf for a future Spotify connection renders into #playlists. -->
-    <section id="playlists" class="shelf" hidden></section>`;
-  attachSuggest($('#heroForm'), $('#heroQ'), $('#heroSuggest'));
-  const g = mountGallery($('#gallery'), [], openFocus);
-  galleryCovers().then(list => { if (list.length && $('#gallery')) g.set(list); });
+  const mine = collection();
+  const shown = () => gradeFilter ? mine.filter(x => x.tier === gradeFilter) : mine;
+  const counts = Object.fromEntries(TIERS.map(t => [t, mine.filter(x => x.tier === t).length]));
+  view.innerHTML = `<section class="overlay home-ui">
+    <div class="home-title"><h1>${mine.length ? 'Your collection' : 'Start your collection'}</h1>
+      <p>${mine.length ? `${mine.length} graded album${mine.length === 1 ? '' : 's'}. Drag to explore, click to open.` : 'Search an artist, grade their songs, and your albums land here.'}</p></div>
+    ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
+  </section><section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
+  const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
+  view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });
+  if (gradeFilter && !counts[gradeFilter]) gradeFilter = null;
+  view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter));
+  bgSet(mine.length ? shown() : ownCovers(), 'explore');
+  if (!mine.length) galleryCovers().then(list => { if (list.length && location.hash.length < 3) bg?.set(list); });
 }
 
 async function search(q) {
   view.innerHTML = `<p class="muted">Searching…</p>`;
   const d = await itunes('search', { term: q, entity: 'musicArtist', limit: 12 });
   if (!d.results.length) { view.innerHTML = `<p class="muted">No artists found for “${esc(q)}”.</p>`; return; }
-  view.innerHTML = `<h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map(a => `
+  bgSet(null, 'ambient');
+  view.innerHTML = `<div class="panel"><h2>Artists matching “${esc(q)}”</h2><div class="grid">${d.results.map(a => `
     <a class="card" href="#/artist/${a.artistId}"><figure><img data-artist="${a.artistId}" alt=""></figure>
-    <div class="cap"><div><div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></div></div></a>`).join('')}</div>`;
+    <div class="cap"><div><div class="t">${esc(a.artistName)}</div><div class="s">${esc(a.primaryGenreName || '')}</div></div></div></a>`).join('')}</div></div>`;
   // One batched lookup for every artist's latest cover, filled in after the names render.
   const r = await itunes('lookup', { id: d.results.map(a => a.artistId).join(','), entity: 'album', limit: 1 }).catch(() => ({ results: [] }));
   // Results come as artist, album, artist, album…; an album's own artistId can differ (collabs), so go by order.
@@ -419,39 +447,32 @@ async function artistPage(id, tab = 'albums', sub) {
   const nextUp = main.find((a, i) => !ratings[i].done);
 
   const nextHref = nextUp ? `#/album/${id}/${nextUp.collectionId}` : `#/artist/${id}/rank`;
+  const compact = tab !== 'albums';
   view.innerHTML = `
-    <section class="bento artist-bento"><div class="backdrop" style="background-image:url('${esc(art(latest.artworkUrl100, 300))}')"></div>
-      <a class="tile b-cover" href="#/album/${id}/${latest.collectionId}"><img src="${esc(art(latest.artworkUrl100, 600))}" alt=""></a>
-      <div class="tile b-title">
-        <div class="eyebrow">Artist</div>
+    <section class="overlay artist-ui ${compact ? 'compact' : ''}">
+      <div class="hud">
+        <a class="eyebrow" href="#/">← Collection</a>
         <h1>${esc(artist.artistName)}</h1>
-        <dl class="facts"><div><dt>${unit}</dt><dd>${main.length}</dd></div><div><dt>Latest</dt><dd><a href="#/album/${id}/${latest.collectionId}">${esc(latest.collectionName)}</a></dd></div><div><dt>Since</dt><dd>${year(main[0]?.firstDate)}</dd></div></dl>
+        <p class="hud-sub">${done} of ${main.length} ${unit} fully rated · <a href="${nextHref}">${nextUp ? (done ? 'Continue with ' : 'Start with ') + esc(nextUp.collectionName) : 'See your ranking'} →</a></p>
+        <div class="bar"><div style="width:${pct}%"></div></div>
+        <details class="opts"><summary>Options</summary>${toggles(st)}</details>
       </div>
-      <div class="tile b-progress"><div class="eyebrow">Fully rated</div><div class="num">${done}<span>/${main.length}</span></div><div class="bar"><div style="width:${pct}%"></div></div></div>
-      <div class="tile b-settings"><div class="eyebrow">Show</div>${toggles(st)}</div>
-      <a class="tile b-next" href="${nextHref}"><span class="eyebrow">${nextUp ? (done ? 'Continue with' : 'Start with') : 'All rated'}</span><b>${nextUp ? esc(nextUp.collectionName) : 'See your ranking'}</b><span class="arrow">→</span></a>
+      <div id="chips" class="chips-float"></div>
+      <div class="tabs dock">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     </section>
-    <div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
+    ${compact ? '<section class="panel" id="tab"></section>' : '<div id="tab" hidden></div>'}`;
   wireToggles(st, () => artistPage(id, tab, sub));
   view.querySelector('.tabs').onclick = e => { const t = e.target.dataset.tab; if (t) location.hash = `#/artist/${id}/${t}`; };
   const el = $('#tab');
+  const tierFor = a => { const i = main.indexOf(a); return i >= 0 ? ratings[i].final : tierOf(st, 'albums', albumKey(a)); };
 
   if (tab === 'albums') {
-    const kind = sub === 'gallery' ? 'album' : (sub || 'album');
-    const list = albums.filter(a => a.kind === kind).reverse(); // newest first
+    const kind = sub || 'album';
     const counts = Object.fromEntries(KINDS.map(([k]) => [k, albums.filter(a => a.kind === k).length]));
-    el.innerHTML = `<div class="chips">${KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
-        `<a class="chipf ${k === kind && sub !== 'gallery' ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('')}
-        <a class="chipf ${sub === 'gallery' ? 'on' : ''}" href="#/artist/${id}/albums/gallery">Gallery</a></div>
-      ${sub === 'gallery' ? '<div id="agal" class="gallery inline" aria-label="Discography gallery. Drag to explore."></div>' : `<div class="grid">${list.map(a => {
-        const i = main.indexOf(a), r = i >= 0 ? ratings[i] : { final: tierOf(st, 'albums', albumKey(a)) };
-        return `<a class="card" href="#/album/${id}/${a.collectionId}"><figure><img loading="lazy" src="${esc(art(a.artworkUrl100, 500))}" alt=""></figure>
-          <div class="cap"><div><div class="t">${esc(a.collectionName.replace(/ - (Single|EP)$/i, ''))}</div>
-          <div class="s">${year(a.firstDate)} · ${a.trackCount} tracks${r.rated != null && r.rated < r.total && r.rated ? ` · ${r.rated}/${r.total} rated` : ''}</div></div>
-          ${r.final ? `<span class="badge t-${r.final}">${r.final}</span>` : ''}</div></a>`;
-      }).join('') || '<p class="muted">Nothing here.</p>'}</div>`}`;
-    if (sub === 'gallery') mountGallery($('#agal'), main.map(a => ({ name: a.collectionName, artist: a.artistName, artistId: id, id: a.collectionId, img: a.artworkUrl100, year: year(a.firstDate) })), openFocus);
-  }
+    $('#chips').innerHTML = KINDS.filter(([k]) => counts[k]).map(([k, l]) =>
+      `<a class="chipf ${k === kind ? 'on' : ''}" href="#/artist/${id}/albums/${k}">${l} <span>${counts[k]}</span></a>`).join('');
+    bgSet(albums.filter(a => a.kind === kind).map(a => itemOf(a, tierFor(a))), 'explore');
+  } else bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierFor(a))), 'ambient');
 
   if (tab === 'rank') {
     const ranked = rankAlbums(st, main, lists);
@@ -558,10 +579,11 @@ async function albumPage(artistId, cid) {
 
   const editionChips = new Set(editions.map(e => e.trackCount)).size > 1
     ? `<div class="chips">${[...new Map(editions.map(e => [e.trackCount, e])).values()].map((e, n) => `<a class="chipf ${e.trackCount === album.trackCount ? 'on' : ''}" href="#/album/${artistId}/${e.collectionId}">${edLabel(e, n)}</a>`).join('')}</div>` : '';
-  view.innerHTML = `
+  bgSet(albums.filter(a => a.kind === 'album').map(a => itemOf(a, tierOf(st, 'albums', albumKey(a)))), 'ambient');
+  view.innerHTML = `<div class="panel">
     <div class="nav"><a href="#/artist/${artistId}">← ${esc(album.artistName)}</a>
       <span>${prev ? `<a href="#/album/${artistId}/${prev.collectionId}">‹ Prev</a>` : ''}${next ? `<a href="#/album/${artistId}/${next.collectionId}">Next ›</a>` : ''}</span></div>
-    <section class="bento album-bento"><div class="backdrop" style="background-image:url('${esc(art(album.artworkUrl100, 300))}')"></div>
+    <section class="bento album-bento">
       <div class="tile b-cover"><img src="${esc(art(album.artworkUrl100, 600))}" alt=""></div>
       <div class="tile b-title">
         <div class="eyebrow">${pos}</div>
@@ -578,7 +600,7 @@ async function albumPage(artistId, cid) {
         <ul class="list">${tracks.map((t, n) => songRow(t, st, String(n + 1).padStart(2, '0'))).join('')}</ul></div>
       ${next ? `<a class="tile b-next" href="#/album/${artistId}/${next.collectionId}"><span class="eyebrow">Next album</span><b>${esc(next.collectionName)}</b><span class="arrow">→</span></a>`
         : `<a class="tile b-next" href="#/artist/${artistId}/rank"><span class="eyebrow">That's the latest</span><b>See your ranking</b><span class="arrow">→</span></a>`}
-    </div>`;
+    </div></div>`;
 
   const renderVerdict = () => {
     const r = albumRating(st, album, tracks);
@@ -700,6 +722,8 @@ async function route() {
   const [, kind, a, b, c] = location.hash.split('/');
   closeSheet(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
+  document.body.classList.toggle('on-artist', kind === 'artist');
+  if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
     else if (kind === 'artist') await artistPage(a, b || 'albums', c);
