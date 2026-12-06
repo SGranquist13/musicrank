@@ -245,7 +245,7 @@ function wireSongRows(ul, tracks, st, after) {
 // ---------- views ----------
 // ---------- infinite gallery ----------
 // A draggable, throwable, endlessly wrapping field of covers: arc tilt, cursor spotlight, click to focus.
-const SEEDS = ['radiohead', 'kendrick lamar', 'frank ocean', 'tame impala', 'daft punk', 'fleetwood mac', 'beyonce', 'the beatles', 'sza', 'tyler the creator', 'nirvana', 'bon iver'];
+const SEEDS = ['mf doom', 'post malone', 'jon bellion', 'justin bieber', 'drake', 'the weeknd', 'travis scott', 'kanye west', 'kendrick lamar', 'j cole', 'ed sheeran', 'billie eilish'];
 const asItem = r => ({ name: r.collectionName, artist: r.artistName, artistId: r.artistId, id: r.collectionId, img: r.artworkUrl100, year: year(r.releaseDate) });
 function ownCovers() {
   const out = [];
@@ -257,9 +257,12 @@ function ownCovers() {
   return out;
 }
 async function seedCovers() {
+  // Keep only albums by the seed artist itself, so search noise from other artists stays out.
+  const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const parts = await Promise.all(SEEDS.map(async t => {
-    const hit = pget('seed:' + t, 7 * DAY); if (hit) return hit;
-    try { return pset('seed:' + t, (await itunes('search', { term: t, entity: 'album', limit: 10 })).results.map(trim)); } catch { return []; }
+    let rs = pget('seed:' + t, 7 * DAY);
+    if (!rs) try { rs = pset('seed:' + t, (await itunes('search', { term: t, entity: 'album', limit: 10 })).results.map(trim)); } catch { rs = []; }
+    return rs.filter(r => norm(r.artistName).includes(norm(t)));
   }));
   return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
 }
