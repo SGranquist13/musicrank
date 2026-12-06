@@ -264,7 +264,7 @@ async function seedCovers() {
     if (!rs) try { rs = pset('seed3:' + t, (await itunes('search', { term: t, entity: 'album', limit: 100 })).results.map(trim)); } catch { rs = []; }
     // Full albums only: singles, EPs, remixes and live sets stay out of the gallery.
     // The artist must be the seed itself (or a credited co-artist), not a lookalike like "Drake Milligan".
-    return rs.filter(r => (r.artistName || '').split(/,|&|\/|feat\.?|with|x/i).some(n => norm(n) === norm(t)) && kindOf(r) === 'album');
+    return rs.filter(r => (r.artistName || '').split(/,|&|\/|\bfeat\.?\s|\bwith\b|\sx\s/i).some(n => norm(n) === norm(t)) && kindOf(r) === 'album');
   }));
   return parts.flat().filter(r => r.artworkUrl100 && r.collectionId);
 }
