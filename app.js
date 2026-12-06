@@ -59,6 +59,31 @@ function itunes(path, params) {
     document.body.appendChild(s);
   });
 }
+// Artist photos: iTunes has none, so ask Deezer's keyless public API (JSONP). Exact-name matches only;
+// the answer (even "none") is cached for a month, and callers fall back to the album cover.
+function jsonp(url, ms = 8000) {
+  return new Promise((resolve, reject) => {
+    const name = `__jp${++cb}`, sc = document.createElement('script');
+    const t = setTimeout(() => { done(); reject(new Error('timeout')); }, ms);
+    const done = () => { clearTimeout(t); delete window[name]; sc.remove(); };
+    window[name] = d => { done(); resolve(d); };
+    sc.onerror = () => { done(); reject(new Error('network')); };
+    sc.src = `${url}${url.includes('?') ? '&' : '?'}output=jsonp&callback=${name}`;
+    document.body.appendChild(sc);
+  });
+}
+async function artistPhoto(name) {
+  const key = 'photo:' + (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!key.slice(6)) return '';
+  const hit = pget(key, 30 * DAY); if (hit) return hit.u || '';
+  try {
+    const d = await jsonp(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=5`);
+    const n = x => (x || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+    const m = (d.data || []).find(a => n(a.name) === n(name) && a.picture_xl && !/\/images\/artist\/\//.test(a.picture_xl)); // blank placeholders have an empty hash
+    const u = m?.picture_xl || '';
+    pset(key, { u }); return u;
+  } catch { return ''; }
+}
 const cache = {};
 // Catalog responses also persist in localStorage (one key per entry, trimmed to the fields we use),
 // so revisits skip the network. Ratings live under KEY and are never touched by eviction.
@@ -635,6 +660,7 @@ async function search(q) {
       <div><b>${esc(a.artistName)}</b><span>${esc(a.primaryGenreName || 'Artist')}</span></div>
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a></li>`).join('')}</ul>` : ''}
   </section>`;
+  artistPhoto(top.artistName).then(u => { const im = view.querySelector('.sr-top .sr-art'); if (u && im) { im.onerror = () => { im.onerror = null; im.src = cover[top.artistId]; }; im.src = u; } });
   // Fill the page with what matters: the best match's full albums, newest first, each linking to its page.
   try {
     const { albums } = await getDiscography(top.artistId);
@@ -699,6 +725,7 @@ async function artistPage(id, tab = 'albums', sub) {
     </div>`;
   wireToggles(st, () => artistPage(id, tab, sub));
   view.querySelector('.tabs').onclick = e => { const t = e.target.dataset.tab; if (t) location.hash = `#/artist/${id}/${t}`; };
+  artistPhoto(artist.artistName).then(u => { const im = view.querySelector('.ap-art'); if (u && im) { im.onerror = () => { im.onerror = null; }; im.src = u; } });
   const el = $('#tab');
   const tierFor = a => { const i = main.indexOf(a); return i >= 0 ? ratings[i].final : tierOf(st, 'albums', albumKey(a)); };
 
