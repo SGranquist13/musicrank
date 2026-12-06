@@ -281,9 +281,9 @@ async function galleryCovers() {
 const rail = (() => {
   if (typeof document === 'undefined') return { show() {}, hide() {} };
   const el = document.createElement('div'); el.className = 'rail'; el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = '<div class="rail-track"><i class="rail-thumb"></i></div><span class="rail-label"></span>';
+  el.innerHTML = '<div class="rail-track"><i class="rail-thumb"></i></div>';
   document.body.appendChild(el);
-  const track = el.firstChild, thumb = track.firstChild, label = el.lastChild;
+  const track = el.firstChild, thumb = track.firstChild;
   let seek = null, held = false, live;
   const at = e => { const b = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)); };
   track.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); held = true; track.setPointerCapture(e.pointerId); el.classList.add('held'); seek?.(at(e)); });
@@ -291,12 +291,11 @@ const rail = (() => {
   const up = () => { held = false; el.classList.remove('held'); };
   track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
   return {
-    show(pos, size, text, onSeek, moving) {
+    show(pos, size, onSeek, moving) {
       seek = onSeek; el.classList.add('on');
       size = Math.min(1, Math.max(.08, size));
       thumb.style.height = (size * 100).toFixed(2) + '%';
       thumb.style.top = (pos * (1 - size) * 100).toFixed(2) + '%';
-      label.textContent = text || ''; label.style.top = ((pos * (1 - size) + size / 2) * 100).toFixed(2) + '%';
       if (moving) { el.classList.add('live'); clearTimeout(live); live = setTimeout(() => el.classList.remove('live'), 900); }
     },
     hide() { el.classList.remove('on', 'live'); seek = null; },
@@ -350,9 +349,8 @@ function mountGallery(root, items, onPick) {
       s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,${(Math.max(0, 1 - (nx * nx + ny * ny)) * 120 + 2).toFixed(1)}px) rotateY(${(-nx * 13).toFixed(2)}deg) rotateX(${(ny * 8).toFixed(2)}deg)`;
     }
     if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
-      const span = GR * cell, pos = mod(-oy, span) / span, n = items.length;
-      const at = Math.min(n, Math.floor(pos * GR) * G + 1);
-      rail.show(pos, H / span, n ? `${at} of ${n}` : '', f => { oy = -f * span; vx = vy = 0; }, !!drag || Math.abs(vy) > .4);
+      const span = GR * cell;
+      rail.show(mod(-oy, span) / span, H / span, f => { oy = -f * span; vx = vy = 0; }, !!drag || Math.abs(vy) > .4);
     } else if (!document.body.classList.contains('panel-open')) rail.hide();
     if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
     requestAnimationFrame(frame);
@@ -521,10 +519,14 @@ function wirePanel(startOpen) {
     document.body.classList.toggle('panel-open', o);
     bgSet(null, o ? 'ambient' : 'explore');
     if (!quiet) history.replaceState(null, '', o ? '#/home' : location.pathname + location.search);
+    // Once you close the sheet, scrolling goes back to the gallery for the rest of the visit.
+    if (!o && !quiet) { try { sessionStorage.setItem('mr:panelDismissed', '1'); } catch {} }
+    hintText();
     if (o) { inner.scrollTop = 0; inner.focus({ preventScroll: true }); requestAnimationFrame(() => railPanel(false)); }
   };
   const onWheel = e => {
     if (document.querySelector('.g-focus')) return;
+    if (!open && sessionStorage.getItem('mr:panelDismissed')) return;
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
     clearTimeout(idle);
     if (!open) {
@@ -540,11 +542,13 @@ function wirePanel(startOpen) {
   addEventListener('wheel', onWheel, { passive: true });
   addEventListener('keydown', onKey);
   hint.onclick = () => setOpen(true);
+  function hintText() { hint.firstChild.textContent = sessionStorage.getItem('mr:panelDismissed') ? 'Your music' : 'Scroll for more'; }
+  hintText();
   panel.querySelectorAll('.hp-grab, .hp-close').forEach(b => b.onclick = () => setOpen(false));
   const railPanel = moving => {
     const max = inner.scrollHeight - inner.clientHeight;
     if (max < 4) return rail.hide();
-    rail.show(inner.scrollTop / max, inner.clientHeight / inner.scrollHeight, '', f => inner.scrollTop = f * max, moving);
+    rail.show(inner.scrollTop / max, inner.clientHeight / inner.scrollHeight, f => inner.scrollTop = f * max, moving);
   };
   inner.addEventListener('scroll', () => open && railPanel(true), { passive: true });
   const f = panel.querySelector('.hp-search');

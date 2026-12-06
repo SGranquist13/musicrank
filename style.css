@@ -356,9 +356,6 @@ body.on-artist .player{bottom:92px}
 .rail-track::before{content:'';position:absolute;inset:-12px -14px}
 .rail-thumb{position:absolute;left:2px;right:2px;border-radius:999px;background:linear-gradient(180deg,#fff,rgba(255,255,255,.82));box-shadow:0 0 12px rgba(255,255,255,.45),0 1px 2px rgba(0,0,0,.3);transition:top .12s linear}
 .rail:hover .rail-track,.rail.held .rail-track{width:14px;background:rgba(255,255,255,.16)}
-.rail-label{position:absolute;right:26px;transform:translate(6px,-50%);white-space:nowrap;padding:6px 11px;border-radius:999px;font:600 12px/1 var(--font);font-variant-numeric:tabular-nums;color:#fff;background:rgba(40,40,48,.42);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);box-shadow:var(--glass-edge),0 6px 18px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .3s,transform .4s var(--spring)}
-.rail-label:empty{display:none}
-.rail.live .rail-label,.rail:hover .rail-label,.rail.held .rail-label{opacity:1;transform:translate(0,-50%)}
 
 /* "scroll for more" capsule on the gallery */
 .more-hint{position:absolute;left:0;right:0;margin-inline:auto;width:fit-content;bottom:14px;display:flex;align-items:center;gap:7px;padding:9px 16px 9px 18px;border-radius:999px;font:600 13px/1 var(--font);color:#fff;background:rgba(255,255,255,.10);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);box-shadow:var(--glass-edge),0 10px 30px rgba(0,0,0,.4);cursor:pointer;transition:background .25s,transform .4s var(--spring)}
