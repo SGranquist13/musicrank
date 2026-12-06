@@ -599,7 +599,7 @@ async function search(q) {
   const words = x => (x || '').toLowerCase().replace(/&/g, 'and').split(/[^a-z0-9]+/).filter(Boolean);
   const qw = words(q);
   const near = a => { const w = words(a.artistName); return w.length <= qw.length + 1 && qw.every((t, i) => w[i] === t); };
-  const rest = list.filter(a => a !== top && (!exact || near(a))).slice(0, exact ? 3 : 6);
+  const rest = exact ? [] : list.filter(a => a !== top).slice(0, 6); // a clear match stands alone; lookalikes are noise
   if (!top) {
     view.innerHTML = `<section class="sr"><p class="sr-eyebrow">Results for “${esc(q)}”</p><p class="sr-none">No artists found. Check the spelling or try a shorter name.</p></section>`;
     return;
@@ -612,11 +612,22 @@ async function search(q) {
         <p>${esc(top.primaryGenreName || 'Artist')}${graded ? ` · ${graded} song${graded === 1 ? '' : 's'} graded` : ''}</p>
         <span class="sr-go">${graded ? 'Keep ranking' : 'Start ranking'}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></span></div>
     </a>
-    ${rest.length ? `<h2>${exact ? 'Similar names' : 'Other artists'}</h2><ul class="sr-list">${rest.map(a => `<li><a href="#/artist/${a.artistId}">
+    ${rest.length ? `<h2>Other artists</h2><ul class="sr-list">${rest.map(a => `<li><a href="#/artist/${a.artistId}">
       <img src="${esc(art(cover[a.artistId], 120))}" alt="" loading="lazy">
       <div><b>${esc(a.artistName)}</b><span>${esc(a.primaryGenreName || 'Artist')}</span></div>
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a></li>`).join('')}</ul>` : ''}
   </section>`;
+  // Fill the page with what matters: the best match's full albums, newest first, each linking to its page.
+  try {
+    const { albums } = await getDiscography(top.artistId);
+    const full = albums.filter(x => x.kind === 'album').sort((x, y) => (y.firstDate || '').localeCompare(x.firstDate || '')).slice(0, 12);
+    const sec = view.querySelector('.sr');
+    if (full.length && sec && view.querySelector('.sr-top')?.getAttribute('href') === `#/artist/${top.artistId}`) {
+      const box = document.createElement('div');
+      box.innerHTML = `<h2>Albums</h2><div class="sr-albums">${full.map(x => `<a href="#/album/${top.artistId}/${x.collectionId}"><img loading="lazy" src="${esc(art(x.artworkUrl100, 300))}" alt=""><b>${esc(x.collectionName.replace(/ - (Single|EP)$/i, ''))}</b><span>${year(x.firstDate || x.releaseDate)}</span></a>`).join('')}</div>`;
+      sec.querySelector('.sr-top').after(...box.childNodes);
+    }
+  } catch {}
 }
 
 const toggles = st => `<div class="toggles">
@@ -654,6 +665,7 @@ async function artistPage(id, tab = 'albums', sub) {
   view.innerHTML = `<div class="album-bg" style="background-image:url('${esc(art(latest?.artworkUrl100, 300))}')"></div>
     <div class="panel artist-page">
       <header class="ap-hero">
+        <img class="ap-art" src="${esc(art(latest?.artworkUrl100, 400))}" alt="">
         <a class="eyebrow" href="#/">← Collection</a>
         <h1>${esc(artist.artistName)}</h1>
         <p class="ap-sub">${done} of ${main.length} ${unit} fully rated</p>
