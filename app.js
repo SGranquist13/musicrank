@@ -774,7 +774,9 @@ function wirePanel(startOpen) {
   let tug = null;
   hint.onpointerdown = e => { tug = e.clientY; hint.setPointerCapture(e.pointerId); };
   hint.onpointermove = e => { if (tug != null && tug - e.clientY > 24) { tug = null; setOpen(true); } };
-  hint.onpointerup = () => { if (tug != null) setOpen(true); tug = null; };
+  hint.onpointerup = () => { tug = null; };
+  // A tap opens on click, not pointerup: opening on pointerup put the scrim under the finger and its click closed it again.
+  hint.onclick = () => { if (!open) setOpen(true); };
   hint.onpointercancel = () => { tug = null; };
   panel.querySelectorAll('.hp-grab, .hp-close').forEach(b => b.onclick = () => setOpen(false));
   const railPanel = moving => {
