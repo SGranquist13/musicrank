@@ -337,7 +337,7 @@ function mountGallery(root, items, onPick) {
       const x = sx + (mod(rr, 2) ? cell / 2 : 0), y = sy;
       const key = k + ',' + rr;
       if (s.key !== key) {
-        s.key = key; const it = items[(mod(k, G) + mod(rr, GR) * G) % items.length] || null; s.item = it;
+        s.key = key; const it = items[(mod(k, G) + mod(rr, GR) * (items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G)) % items.length] || null; s.item = it;
         s.sc = [.8, .9, 1][mod(k * 7 + rr * 3, 3)];
         s.el.classList.remove('in');
         if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
@@ -884,14 +884,18 @@ q.addEventListener('input', () => {
   if (term.length < 2) { hideSuggest(); return; }
   const key = term.toLowerCase();
   if (sugCache.has(key)) { renderSuggest(term, sugCache.get(key)); return; }
+  // Show a placeholder right away so typing never looks dead, then fill it in (or say it failed).
+  sug.innerHTML = '<li class="all" role="presentation">Searching…</li>'; sugItems = []; sug.hidden = false;
+  const seq = ++sugSeq;
   sugTimer = setTimeout(async () => {
-    const seq = ++sugSeq;
     try {
-      const d = await itunes('search', { term, entity: 'musicArtist', limit: 6 });
+      const d = await itunes('search', { term, entity: 'musicArtist', limit: 8 });
       sugCache.set(key, d.results);
-      if (seq === sugSeq && q.value.trim() === term && document.activeElement === q) renderSuggest(term, d.results);
-    } catch {}
-  }, 250);
+      if (seq === sugSeq && q.value.trim() === term) renderSuggest(term, d.results);
+    } catch {
+      if (seq === sugSeq) { sug.innerHTML = '<li class="all" role="presentation">Couldn’t reach the catalog. Press Enter to search anyway.</li>'; sug.hidden = false; }
+    }
+  }, 200);
 });
 q.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
