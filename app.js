@@ -906,6 +906,17 @@ q.addEventListener('keydown', e => {
   else if (e.key === 'Escape') hideSuggest();
   else if (e.key === 'Enter' && !sug.hidden && sugOn >= 0) { e.preventDefault(); pickSuggest(sugOn); }
 });
+// Hover or focus with nothing typed: offer recent searches.
+function showRecent() {
+  if (q.value.trim().length >= 2) return;
+  const rs = (prefs.recent || []).slice(0, 6); if (!rs.length) return;
+  sugItems = rs.map(t => ({ href: `#/search/${encodeURIComponent(t)}`, name: t }));
+  sug.innerHTML = '<li class="all" role="presentation">Recent searches</li>' + rs.map((t, i) => `<li role="option" data-i="${i}"><div>${esc(t)}</div></li>`).join('');
+  sugOn = -1; sug.hidden = false; q.setAttribute('aria-expanded', 'true');
+}
+form.addEventListener('mouseenter', showRecent);
+form.addEventListener('mouseleave', () => { if (document.activeElement !== q && q.value.trim().length < 2) hideSuggest(); });
+q.addEventListener('focus', showRecent);
 q.addEventListener('blur', () => setTimeout(hideSuggest, 100));
 q.addEventListener('focus', () => { if (sugItems.length && q.value.trim().length >= 2 && sugCache.has(q.value.trim().toLowerCase())) renderSuggest(q.value.trim(), sugCache.get(q.value.trim().toLowerCase())); });
 sug.addEventListener('mousedown', e => e.preventDefault()); // keep focus so the click lands
