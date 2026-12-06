@@ -581,7 +581,13 @@ async function search(q) {
   const list = d.results.filter(a => cover[a.artistId]);
   // Best match: an exact name match wins, otherwise the catalog's own first pick.
   const top = list.find(a => norm(a.artistName) === want) || list[0];
-  const rest = list.filter(a => a !== top).slice(0, 8);
+  // With an exact match, lookalikes ("Post Malone Zombie", "FencePost Malone") are noise: keep only
+  // names that are the query plus one word at most, and cap them. Otherwise show the catalog's runners-up.
+  const exact = top && norm(top.artistName) === want;
+  const words = x => (x || '').toLowerCase().replace(/&/g, 'and').split(/[^a-z0-9]+/).filter(Boolean);
+  const qw = words(q);
+  const near = a => { const w = words(a.artistName); return w.length <= qw.length + 1 && qw.every((t, i) => w[i] === t); };
+  const rest = list.filter(a => a !== top && (!exact || near(a))).slice(0, exact ? 3 : 6);
   if (!top) {
     view.innerHTML = `<section class="sr"><p class="sr-eyebrow">Results for “${esc(q)}”</p><p class="sr-none">No artists found. Check the spelling or try a shorter name.</p></section>`;
     return;
@@ -594,7 +600,7 @@ async function search(q) {
         <p>${esc(top.primaryGenreName || 'Artist')}${graded ? ` · ${graded} song${graded === 1 ? '' : 's'} graded` : ''}</p>
         <span class="sr-go">${graded ? 'Keep ranking' : 'Start ranking'}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></span></div>
     </a>
-    ${rest.length ? `<h2>Other artists</h2><ul class="sr-list">${rest.map(a => `<li><a href="#/artist/${a.artistId}">
+    ${rest.length ? `<h2>${exact ? 'Similar names' : 'Other artists'}</h2><ul class="sr-list">${rest.map(a => `<li><a href="#/artist/${a.artistId}">
       <img src="${esc(art(cover[a.artistId], 120))}" alt="" loading="lazy">
       <div><b>${esc(a.artistName)}</b><span>${esc(a.primaryGenreName || 'Artist')}</span></div>
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 3 3 3-3 3"/></svg></a></li>`).join('')}</ul>` : ''}
