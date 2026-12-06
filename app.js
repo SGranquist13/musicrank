@@ -918,6 +918,7 @@ async function route() {
   closeSheet(); panelOff?.(); getSelection?.()?.removeAllRanges(); document.querySelectorAll('.suggest').forEach(u => u.hidden = true);
   document.body.classList.toggle('is-home', !['search', 'artist', 'album'].includes(kind));
   document.body.classList.toggle('on-artist', kind === 'artist');
+  document.body.classList.toggle('on-search', kind === 'search');
   if (kind !== 'artist' && kind !== 'search' && kind !== 'album') document.body.classList.add('explore');
   try {
     if (kind === 'search') { $('#q').value = decodeURIComponent(a); await search(decodeURIComponent(a)); }
