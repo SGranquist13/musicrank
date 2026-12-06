@@ -63,3 +63,12 @@ test('reconcile never touches demo artists', () => {
   const r = S.reconcile({}, {}, [{ artist_id: '5', data: st({ S: ['a'] }) }], ['5']);
   assert.deepEqual(r.apply, {});
 });
+
+test('hidden albums and notes sync, merge and are sanitized', () => {
+  const local = { ...st(), hidden: { 'a:x': { n: 'X', a: 'A' } } };
+  assert.ok(S.hasRatings({ ...st(), notes: { 'a:x': 'hi' } }));
+  const c = S.cleanState({ ...st(), hidden: { 'a:y': { n: 'Y', a: 'A', evil: 1 }, nope: { n: 1 } }, notes: { 'a:y': 'ok', 'a:z': 7, bad: 'x' } });
+  assert.deepEqual(c.hidden, { 'a:y': { n: 'Y', a: 'A' } }); assert.deepEqual(c.notes, { 'a:y': 'ok' });
+  const m = S.mergeArtist(local, c);
+  assert.deepEqual(Object.keys(m.hidden).sort(), ['a:x', 'a:y']); assert.equal(m.notes['a:y'], 'ok');
+});

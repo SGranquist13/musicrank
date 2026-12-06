@@ -12,13 +12,16 @@
     : JSON.stringify(v);
   // jsonb on the server reorders object keys, so hashes must not depend on key order.
   function hash(v) { const s = canon(v); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + '.' + s.length.toString(36); }
-  const hasRatings = st => !!st?.tiers && ['albums', 'songs'].some(k => TIERS.some(t => (st.tiers[k]?.[t]?.length || 0) > 0));
+  const hasRatings = st => !!st?.tiers && (['albums', 'songs'].some(k => TIERS.some(t => (st.tiers[k]?.[t]?.length || 0) > 0))
+    || Object.keys(st.hidden || {}).length > 0 || Object.keys(st.notes || {}).length > 0);
 
   // Accept only the shape the app writes; drop anything else. Defends the app against a malformed or tampered row.
   function cleanState(d) {
     if (!d || typeof d !== 'object' || Array.isArray(d) || !d.tiers || typeof d.tiers !== 'object') return null;
     const out = { name: typeof d.name === 'string' ? d.name.slice(0, 200) : '', art: typeof d.art === 'string' && /^https:\/\//.test(d.art) ? d.art.slice(0, 500) : '', tiers: { albums: {}, songs: {} } };
     if (Number.isFinite(d.seen)) out.seen = d.seen;
+    if (d.hidden && typeof d.hidden === 'object') for (const [k, v] of Object.entries(d.hidden).slice(0, 2000)) if (/^a:/.test(k) && k.length <= 200 && v && typeof v === 'object') (out.hidden ||= {})[k] = { n: String(v.n || '').slice(0, 120), a: String(v.a || '').slice(0, 120) };
+    if (d.notes && typeof d.notes === 'object') for (const [k, v] of Object.entries(d.notes).slice(0, 2000)) if (/^a:/.test(k) && k.length <= 200 && typeof v === 'string' && v.trim()) (out.notes ||= {})[k] = v.slice(0, 600);
     for (const kind of ['albums', 'songs']) for (const t of TIERS) {
       const a = d.tiers[kind]?.[t];
       out.tiers[kind][t] = Array.isArray(a) ? a.slice(0, 5000).filter(x => typeof x === 'string' || typeof x === 'number').map(x => String(x).slice(0, 300)) : [];
@@ -42,6 +45,7 @@
       const have = new Set(TIERS.flatMap(t => out.tiers[kind][t]));
       for (const t of TIERS) for (const k of remote.tiers[kind][t]) if (!have.has(k)) { out.tiers[kind][t].push(k); have.add(k); }
     }
+    for (const f of ['hidden', 'notes']) for (const [k, v] of Object.entries(remote[f] || {})) if (!(out[f] ||= {})[k]) out[f][k] = v;
     if (remote.seen && !(out.seen > remote.seen)) out.seen = remote.seen;
     return out;
   }
@@ -72,6 +76,7 @@
   let meta; try { meta = JSON.parse(localStorage.getItem(META)) || {}; } catch { meta = {}; }
   meta.synced ||= {};
   const saveMeta = () => { try { localStorage.setItem(META, JSON.stringify(meta)); } catch {} };
+  const listeners = [];
   let sb = null, sbP = null, user = null, status = 'out', lastSync = 0, running = false, again = false, timer = null, recovering = false;
 
   const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = ok; s.onerror = () => no(new Error('load ' + src)); document.head.appendChild(s); });
@@ -83,7 +88,7 @@
         if (ev === 'PASSWORD_RECOVERY') { recovering = true; openDialog('newpass'); }
         else if (user && (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION')) { adoptUser(); setTimeout(syncNow, 0); }
         else if (ev === 'SIGNED_OUT') { status = 'out'; meta.uid = null; saveMeta(); }
-        draw();
+        draw(); listeners.forEach(f => { try { f(user); } catch {} });
       });
     }).catch(e => { sbP = null; throw e; });
   }
@@ -184,7 +189,7 @@
     if (mode === 'account') {
       card.innerHTML = `<h2>Your account</h2><p class="muted small">${esc(user.email || '')}</p><div class="auth-status">${statusLine()}</div>
         <p class="muted small">Ratings sync to your account across devices. They are also kept on this device, so the app works offline.</p>
-        <button class="auth-go" data-a="sync">Sync now</button><button class="auth-alt" data-a="out">Sign out</button>
+        <button class="auth-go" data-a="sync">Sync now</button><button class="auth-alt" data-a="profile">Public profile</button><button class="auth-alt" data-a="out">Sign out</button>
         <details class="auth-danger"><summary>Delete my account</summary><p class="muted small">Permanently deletes your account and every rating stored in the cloud. Ratings on this device are kept.</p><button class="auth-alt" data-a="del">Delete account and cloud data</button></details>
         <button class="auth-x" data-a="close" aria-label="Close">×</button>`;
     } else if (mode === 'newpass') {
@@ -207,6 +212,7 @@
       e.preventDefault();
       if (a === 'close') closeDialog();
       else if (a.startsWith('m-')) openDialog(a.slice(2));
+      else if (a === 'profile') { closeDialog(); location.hash = '#/me'; }
       else if (a === 'sync') { await syncNow(true); }
       else if (a === 'out') { await sb.auth.signOut(); closeDialog(); toast('Signed out. Your ratings stay on this device.'); }
       else if (a === 'google') { const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } }); if (error) msg(error.message); }
@@ -236,6 +242,8 @@
     });
   }
 
+  // Hand the (lazy) client and the signed-in user to people.js.
+  root.MRAuth = { client: () => client().then(() => sb), user: () => user, signIn: () => openDialog('signin'), onChange: fn => { listeners.push(fn); } };
   draw();
   // Restore the session early if there is one (or we are returning from Google / an email link); otherwise stay lazy.
   const hasSession = Object.keys(localStorage).some(k => /^sb-.*-auth-token/.test(k)) || /[?&](code|error_description)=/.test(location.search);
