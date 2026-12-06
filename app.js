@@ -343,10 +343,18 @@ function mountGallery(root, items, onPick) {
   const rmq = matchMedia('(prefers-reduced-motion: reduce)');
   const calm = () => prefs.calm ?? rmq.matches; // user setting wins; otherwise follow the OS
   let touched = -1e9; const poke = () => { touched = performance.now(); };
+  // Look-and-feel variants (1 mosaic, 2 depth, 3 float, 4 breathe). Every one keeps a fixed gutter between
+  // tiles so nothing ever overlaps; there is no cursor spotlight.
+  const SMALL = 14; // fewer distinct covers than this: a finite centered layout instead of an endless tiling
+  let variant = Math.min(4, Math.max(1, +(new URLSearchParams(location.search).get('gallery') || prefs.gal || 1)));
+  const isSmall = () => items.length > 0 && items.length < SMALL;
+  const margin = () => variant === 1 ? 2.5 : 1.5;
+  const rnd = (a, b, c) => { const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return h - Math.floor(h); };
   function build() {
     W = root.clientWidth; H = root.clientHeight;
     cell = Math.max(150, Math.min(250, W / 5)) + 34;
-    cols = Math.ceil(W / cell) + 3; rows = Math.ceil(H / cell) + 3;
+    const M = margin();
+    cols = Math.ceil(W / cell) + Math.ceil(M * 2); rows = Math.ceil(H / cell) + Math.ceil(M * 2);
     stage.innerHTML = ''; slots = [];
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const el = document.createElement('button'); el.className = 'g-tile'; el.tabIndex = -1;
@@ -355,44 +363,80 @@ function mountGallery(root, items, onPick) {
       el.append(img, badge); stage.appendChild(el); slots.push({ el, img, badge, r, c, key: null });
     }
   }
+  function setItem(s, it) {
+    if (s.item === it && s.set) return; s.item = it; s.set = true;
+    s.el.classList.remove('in');
+    if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
+    s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
+    s.el.style.visibility = it ? '' : 'hidden';
+  }
+  // Few albums (say, filtering to your one S): show them once, large and centered, not tiled endlessly.
+  function layoutSmall() {
+    const N = items.length, cc = N <= 3 ? N : Math.ceil(Math.sqrt(N * 1.5)), rr = Math.ceil(N / cc), gap = 30;
+    const size = Math.max(90, Math.min((W * .78 - (cc - 1) * gap) / cc, (H * .56 - (rr - 1) * gap) / rr, N === 1 ? 460 : 340));
+    const totalH = rr * size + (rr - 1) * gap, y0 = H * .46 - totalH / 2;
+    slots.forEach((s, i) => {
+      if (i >= N) { s.key = null; s.set = false; s.item = null; s.el.style.visibility = 'hidden'; return; }
+      s.key = 'small'; setItem(s, items[i]);
+      const r = Math.floor(i / cc), c = i % cc, rowN = r < rr - 1 ? cc : N - (rr - 1) * cc;
+      const x = (W - (rowN * size + (rowN - 1) * gap)) / 2 + c * (size + gap), y = y0 + r * (size + gap);
+      s.el.style.width = s.el.style.height = size + 'px'; s.el.style.opacity = 1; s.el.className = 'g-tile in';
+      s.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    });
+  }
   function frame() {
     if (!root.isConnected) return;
-    const still = calm(), idle = performance.now() - touched;
+    const still = calm(), now = performance.now(), idle = now - touched;
+    if (isSmall()) { layoutSmall(); rail.hide(); requestAnimationFrame(frame); return; }
     if (!drag) { ox += vx; oy += vy; const fr = still ? .8 : .9; vx *= fr; vy *= fr;
       // Drift only after a few seconds without input, easing in; never when motion is calmed.
       if (!still && idle > 4000 && Math.abs(vx) + Math.abs(vy) < .08) ox -= (explore ? .25 : .12) * Math.min(1, (idle - 4000) / 2000); }
-    const spanX = cols * cell, spanY = rows * cell, R = Math.min(W, H) * .55;
+    const M = margin(), spanX = cols * cell, spanY = rows * cell, T = cell - 34;
+    const stride = items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G;
+    const pick = (k, rr) => items[(mod(k, G) + mod(rr, GR) * stride) % items.length] || null;
+    if (variant === 2 && mx != null && !still) stage.style.transform = `translate3d(${((W / 2 - mx) * .02).toFixed(1)}px,${((H / 2 - my) * .02).toFixed(1)}px,0)`; else stage.style.transform = '';
     for (const s of slots) {
-      const sx = mod(s.c * cell + ox, spanX) - cell * 1.5, sy = mod(s.r * cell + oy, spanY) - cell * 1.5;
-      const k = Math.round((sx + cell * 1.5 - ox) / cell), rr = Math.round((sy + cell * 1.5 - oy) / cell);
-      const x = sx + (mod(rr, 2) ? cell / 2 : 0) + (s.jx || 0), y = sy + (s.jy || 0);
-      const key = k + ',' + rr;
+      const sx = mod(s.c * cell + ox, spanX) - cell * M, sy = mod(s.r * cell + oy, spanY) - cell * M;
+      const k = Math.round((sx + cell * M - ox) / cell), rr = Math.round((sy + cell * M - oy) / cell);
+      const key = variant + ':' + k + ',' + rr;
       if (s.key !== key) {
-        s.key = key; const it = items[(mod(k, G) + mod(rr, GR) * (items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G)) % items.length] || null; s.item = it;
-        // Varied sizes, packed with a fixed gutter so tiles can never overlap: each tile may drift only by
-        // the slack its own size leaves, and the two tiles sharing a gap split that slack between them.
-        const h = Math.sin(k * 127.1 + rr * 311.7) * 43758.5453, h2 = Math.sin(k * 269.5 + rr * 183.3) * 24634.6345, h3 = Math.sin(k * 41.3 + rr * 97.9) * 9871.17;
-        const r1 = h - Math.floor(h), r2 = h2 - Math.floor(h2), r3 = h3 - Math.floor(h3);
-        s.sc = r3 < .3 ? .72 : r3 < .62 ? .86 : 1;
-        const T = cell - 34, m = 13 + (T - T * s.sc) / 4;
-        s.jx = (r1 - .5) * 2 * m; s.jy = (r2 - .5) * 2 * m;
-        s.el.classList.remove('in');
-        if (it) { s.img.src = art(it.img, 400); s.el.setAttribute('aria-label', `${it.name} by ${it.artist}`); }
-        s.badge.textContent = it?.tier || ''; s.badge.className = 'g-badge' + (it?.tier ? ' t-' + it.tier : '');
-        s.el.style.visibility = it ? '' : 'hidden';
+        s.key = key; s.set = false; s.role = 'tile'; s.big = false;
+        const r1 = rnd(k, rr, 1), r2 = rnd(k, rr, 2), r3 = rnd(k, rr, 3);
+        if (variant === 1) {
+          // Bento: one 2x2 feature per 4x4 block, rest single tiles; a feature's other cells stay empty.
+          const bx = Math.floor(k / 4), by = Math.floor(rr / 4), ax = bx * 4 + (rnd(bx, by, 7) < .5 ? 0 : 2), ay = by * 4 + (rnd(bx, by, 8) < .5 ? 0 : 2);
+          const inF = k >= ax && k < ax + 2 && rr >= ay && rr < ay + 2;
+          if (inF) { s.role = k === ax && rr === ay ? 'feature' : 'void'; s.big = s.role === 'feature'; }
+          s.sc = 1; s.jx = s.jy = 0; s.depth = s.big ? 2 : 1;
+        } else if (variant === 2) {
+          s.depth = r3 < .34 ? 0 : r3 < .68 ? 1 : 2; s.sc = [.62, .8, 1][s.depth];
+          const m = 13 + (T - T * s.sc) / 4; s.jx = (r1 - .5) * 2 * m; s.jy = (r2 - .5) * 2 * m;
+        } else if (variant === 3) {
+          s.sc = .9 + r3 * .1; s.jx = (r1 - .5) * 8; s.jy = (r2 - .5) * 8;
+        } else {
+          s.sc = r3 < .3 ? .8 : r3 < .62 ? .9 : 1; s.jx = (r1 - .5) * 8; s.jy = (r2 - .5) * 8;
+        }
+        s.ph = r1 * 6.28;
+        if (s.role === 'void') { s.item = null; s.el.style.visibility = 'hidden'; }
+        else setItem(s, pick(k, rr));
+        s.el.className = 'g-tile' + (s.img.complete && s.img.naturalWidth && s.item ? ' in' : '') + (variant === 2 ? ' d' + s.depth : '');
       }
-      const cx = x + cell / 2, cy = y + cell / 2, nx = (cx - W / 2) / (W / 2), ny = (cy - H / 2) / (H / 2);
-      const f = mx == null ? .7 : Math.max(0, 1 - Math.hypot(cx - mx, cy - my) / R);
-      const sz = (cell - 34) * s.sc;
-      s.el.style.width = s.el.style.height = sz + 'px';
-      s.el.style.opacity = (.25 + .75 * f).toFixed(3);
+      if (s.role === 'void') continue;
+      const stag = variant === 1 ? 0 : (mod(rr, 2) ? cell / 2 : 0);
+      let x = sx + stag + s.jx, y = sy + s.jy;
+      let sz = (s.big ? 2 * cell - 34 : T) * s.sc, cx = x + (s.big ? cell : cell / 2), cy = y + (s.big ? cell : cell / 2);
+      if (!still) {
+        if (variant === 3) cy += Math.sin(now / 1200 + s.ph) * 3;
+        if (variant === 4) sz *= .94 + .06 * Math.sin(now / 1700 + (k + rr) * .55);
+      }
+      s.el.style.width = s.el.style.height = sz.toFixed(1) + 'px';
+      s.el.style.opacity = variant === 2 ? [.55, .78, 1][s.depth] : 1;
       s.el.style.transform = `translate3d(${(cx - sz / 2).toFixed(1)}px,${(cy - sz / 2).toFixed(1)}px,0)`;
     }
     if (explore && root.classList.contains('bg') && !document.body.classList.contains('panel-open')) {
       const span = GR * cell;
       rail.show(mod(-oy, span) / span, H / span, f => { oy = -f * span + H / 2; vx = vy = 0; }, !!drag || Math.abs(vy) > .4, true);
     } else if (!document.body.classList.contains('panel-open')) rail.hide();
-    if (mx != null) glow.style.background = `radial-gradient(${R}px circle at ${mx}px ${my}px, rgba(255,255,255,.10), transparent 70%)`;
     requestAnimationFrame(frame);
   }
   root.addEventListener('pointerdown', e => { poke(); drag = { x: e.clientX, y: e.clientY }; moved = 0; vx = vy = 0; root.setPointerCapture(e.pointerId); root.classList.add('grab'); });
@@ -417,7 +461,7 @@ function mountGallery(root, items, onPick) {
   root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('g-tile')) { const s = slots.find(q => q.el === e.target); if (s?.item) onPick(s.item, e.target); } });
   new ResizeObserver(build).observe(root);
   build(); frame();
-  return { set(list) { items = list; layout(); slots.forEach(s => s.key = null); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
+  return { style(n) { variant = n; build(); }, set(list) { items = list; layout(); slots.forEach(s => { s.key = null; s.set = false; }); }, mode(m) { explore = m === 'explore'; root.classList.toggle('ambient', !explore); if (!explore) mx = null; } };
 }
 // Focus mode: the picked cover flies to the center, caption types out.
 function openFocus(it, from) {
@@ -482,8 +526,12 @@ function home() {
         <ul class="suggest" role="listbox" hidden></ul></form>
       <div class="hero-chips">${SUGGESTED.slice(0, 5).map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></div>`}
     ${mine.length ? `<nav class="gfilter" aria-label="Filter by grade"><button data-g="" class="on">All</button>${TIERS.filter(t => counts[t]).map(t => `<button data-g="${t}" class="t-${t}">${t}<span>${counts[t]}</span></button>`).join('')}</nav>` : ''}
-  </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
+  </section><div class="gal-switch" role="group" aria-label="Gallery style">${[['1', 'Mosaic'], ['2', 'Depth'], ['3', 'Float'], ['4', 'Breathe']].map(([n, l]) => `<button type="button" data-gal="${n}" title="${l}">${l}</button>`).join('')}</div><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
   ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
+  const curGal = () => +(new URLSearchParams(location.search).get('gallery') || prefs.gal || 1);
+  const markGal = () => view.querySelectorAll('[data-gal]').forEach(b => b.classList.toggle('on', +b.dataset.gal === curGal()));
+  markGal();
+  view.querySelector('.gal-switch').onclick = e => { const b = e.target.closest('[data-gal]'); if (!b) return; prefs.gal = +b.dataset.gal; save(); history.replaceState(null, '', location.pathname + location.hash); bg?.style(prefs.gal); markGal(); };
   const setFilter = g => { gradeFilter = g || null; view.querySelectorAll('.gfilter button').forEach(b => b.classList.toggle('on', (b.dataset.g || null) === gradeFilter)); bg?.set(shown()); };
   view.querySelector('.gfilter')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.g); });
   if (gradeFilter && !counts[gradeFilter]) gradeFilter = null;
