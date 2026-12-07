@@ -425,6 +425,49 @@ function mountGallery(root, all, onPick) {
   let shelfSig = '', shelfItems = [], ver = 0, shelfS = 200;
   const isShelf = () => variant >= 5;
   const chunk = (a, k) => Array.from({ length: Math.ceil(a.length / k) }, (_, i) => a.slice(i * k, i * k + k));
+  // ---- Vinyl spines: colour from the cover art ----
+  const BAND = 14, FAMS = ['"Helvetica Neue",Helvetica,Arial,sans-serif', '"Arial Narrow","Helvetica Neue",Arial,sans-serif', 'Georgia,"Times New Roman",serif', '"Helvetica Neue",Arial,sans-serif'];
+  const swatch = new Map();
+  // Dominant colour of a cover: a small canvas, a coarse colour histogram weighted toward saturated pixels.
+  // If the image host doesn't allow canvas reads (CORS), this resolves null and the placeholder colour stays.
+  function sampleCover(url) {
+    const key = art(url, 100);
+    if (!swatch.has(key)) swatch.set(key, new Promise(res => {
+      const im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = () => {
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 24, 24);
+          const d = x.getImageData(0, 0, 24, 24).data, bins = new Map();
+          for (let p = 0; p < d.length; p += 4) {
+            const r = d[p], g = d[p + 1], b = d[p + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx ? (mx - mn) / mx : 0;
+            const k = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5), e = bins.get(k) || [0, 0, 0, 0], w = .25 + sat;
+            bins.set(k, [e[0] + r * w, e[1] + g * w, e[2] + b * w, e[3] + w]);
+          }
+          const top = [...bins.values()].sort((a, b) => b[3] - a[3])[0];
+          res(top ? [top[0] / top[3], top[1] / top[3], top[2] / top[3]] : null);
+        } catch { res(null); }
+      };
+      im.onerror = () => res(null); im.src = key;
+    }));
+    return swatch.get(key);
+  }
+  const fallbackRGB = i => { const h = rnd(i, 60, 9) * 360, s = .35 + rnd(i, 61, 9) * .3, l = .4, a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
+  const lum = ([r, g, b]) => (.2126 * r + .7152 * g + .0722 * b) / 255;
+  // Turns the cover colour into a printed sleeve spine: solid colour, cream with a colour band, or black with a colour band.
+  function tone(b, c, wear) {
+    const kind = b.dataset.k, mix = (a, z, t) => a.map((v, n) => Math.round(v * (1 - t) + z[n] * t));
+    const gray = Math.round(.3 * c[0] + .59 * c[1] + .11 * c[2]);
+    // Printed ink is never neon: pull saturation down, darken a touch, then age it toward warm paper.
+    const ink = mix(mix(c, [gray, gray, gray], .3 + wear * .15), [0, 0, 0], .1);
+    const aged = mix(ink, [176, 162, 136], wear * .2);
+    const paper = kind === 'solid' ? aged : kind === 'cream' ? mix([239, 233, 216], [208, 192, 146], wear * .75) : mix([30, 29, 28], [62, 57, 50], wear * .5);
+    const band = aged, css = a => `rgb(${a[0]},${a[1]},${a[2]})`;
+    // lettering is whichever of near-black / cream reads better on this paper (WCAG contrast)
+    const rl = a => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(a[0]) + .7152 * f(a[1]) + .0722 * f(a[2]); };
+    const cr = (a, z) => (Math.max(rl(a), rl(z)) + .05) / (Math.min(rl(a), rl(z)) + .05), L = [20, 18, 16], D = [244, 238, 222];
+    b.style.setProperty('--paper', css(paper)); b.style.setProperty('--band', css(band));
+    b.style.setProperty('--pink', css(cr(paper, L) >= cr(paper, D) ? L : D));
+  }
   function renderShelf() {
     const cd = variant === 6, n = items.length;
     shelf.className = 'g-shelf ' + (cd ? 'cd' : 'vinyl'); shelf.innerHTML = ''; shelfItems = [];
@@ -433,8 +476,8 @@ function mountGallery(root, all, onPick) {
     if (!cd) {
       // A stack of records lying on their sides, spines out: thin full-width bands of varying height.
       // S = stack width; the pulled-out cover stays a fixed size (shelfS, set below).
-      w = 30; S = W < 600 ? Math.min(W - 56, 560) : Math.min(560, Math.floor((W - 160) / (n > 14 ? 2 : 1)));
-      const m = Math.max(8, Math.floor((H - 260) / 20));
+      w = BAND; S = W < 600 ? Math.min(W - 56, 560) : Math.min(620, Math.floor((W - 160) / (n > 22 ? 2 : 1)));
+      const m = Math.max(10, Math.floor((H - 260) / BAND));
       groups = chunk(items, Math.ceil(n / Math.ceil(n / m)));
     } else {
       w = 36; S = 230;
@@ -460,33 +503,31 @@ function mountGallery(root, all, onPick) {
           b.dataset.f = Math.floor(rnd(i, 24, 9) * 3);
         } else b.dataset.s = Math.floor(rnd(i, 26, 9) * 5);
         if (!cd) {
-          const bh = 20, room = S - 24 - 24 - 46;
-          b.style.setProperty('--vh', bh + 'px'); b.style.setProperty('--vw', S + 'px');
-          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 5).toFixed(1) + 'px');
-          b.style.setProperty('--tf', '11.5px');
-          // A real-looking sleeve spine: paper stock, printed lettering, and wear that grows with the album's age.
-          const PAPER = [['#efe6d0', 0], ['#e6d9b8', 0], ['#f4f1e8', 0], ['#d3c19a', 0], ['#c8372d', 1], ['#243b6b', 1], ['#1d5c63', 1], ['#dba92b', 0], ['#171615', 1], ['#7d2530', 1], ['#35603f', 1], ['#e0742c', 0], ['#bfb299', 0], ['#2d2c31', 1], ['#e8b4b0', 0], ['#9fb7c9', 0]];
-          const [paper, dark] = PAPER[Math.floor(rnd(i, 31, 9) * PAPER.length)], stripe = PAPER[Math.floor(rnd(i, 32, 9) * PAPER.length)][0];
-          const yr = parseInt(it.year, 10), age = Number.isFinite(yr) ? Math.min(1, Math.max(0, (new Date().getFullYear() - yr) / 55)) : .4;
-          const wear = Math.min(1, age * .85 + rnd(i, 33, 9) * .22);
-          const dec = Math.floor(rnd(i, 34, 9) * 5), set = (k, v) => b.style.setProperty(k, v);
-          set('--paper', paper); set('--stripe', stripe === paper ? '#171615' : stripe);
-          set('--pink', dark ? (rnd(i, 35, 9) < .3 ? '#f2d34a' : '#f3ead3') : '#1c1a17');
-          set('--wear', wear.toFixed(2)); set('--rot', ((rnd(i, 36, 9) - .5) * .2).toFixed(2) + 'deg');
-          set('--b1x', Math.round(rnd(i, 37, 9) * 100) + '%'); set('--b2x', Math.round(rnd(i, 38, 9) * 100) + '%');
-          set('--sc1', Math.round(5 + rnd(i, 39, 9) * 88) + '%'); set('--sc2', Math.round(5 + rnd(i, 40, 9) * 88) + '%');
-          set('--tl', dec === 1 || dec === 4 ? '9%' : '18px');
-          set('--deco', ['none', `linear-gradient(90deg,var(--stripe) 0 7%,transparent 7%)`, `linear-gradient(270deg,var(--stripe) 0 6%,transparent 6%)`, `linear-gradient(180deg,var(--stripe) 0 14%,transparent 14%)`, `linear-gradient(90deg,var(--stripe) 0 6%,transparent 6% 94%,var(--stripe) 94%)`][dec]);
-          set('--fam', ['"Helvetica Neue",Arial,sans-serif', 'Georgia,"Times New Roman",serif', '"Arial Narrow","Helvetica Neue Condensed",Arial,sans-serif', '"Courier New",monospace', 'Impact,"Arial Black",sans-serif'][Math.floor(rnd(i, 41, 9) * 5)]);
-          set('--up', rnd(i, 42, 9) < .7 ? 'uppercase' : 'none');
-          ['a', 'b', 'c', 'd'].forEach((k, n) => set('--cj-' + k, (rnd(i, 43 + n, 9) * 2.6).toFixed(1) + 'px'));
+          // Real records are all the same size and the spines are thin. Colour comes from the album's own cover.
+          const room = S - 70;
+          b.style.setProperty('--vh', BAND + 'px'); b.style.setProperty('--vw', S + 'px');
+          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 17).toFixed(1) + 'px');
+          b.style.setProperty('--tf', (BAND >= 13 ? 8.5 : 8) + 'px');
           // The artist is never cut: its type keeps shrinking until the whole name fits.
-          b.style.setProperty('--af', Math.max(5, Math.min(10.5, (room * .46) / (it.artist.length * .64))).toFixed(1) + 'px');
+          b.style.setProperty('--af', Math.max(4.5, Math.min(BAND >= 13 ? 8.5 : 8, (room * .42) / (it.artist.length * .62))).toFixed(1) + 'px');
+          const yr = parseInt(it.year, 10), age = Number.isFinite(yr) ? Math.min(1, Math.max(0, (new Date().getFullYear() - yr) / 55)) : .35;
+          const wear = Math.min(1, age * .8 + rnd(i, 33, 9) * .2);
+          b.dataset.l = Math.floor(rnd(i, 34, 9) * 3); b.dataset.k = ((q) => q < 30 ? 'solid' : q < 72 ? 'cream' : 'dark')(Math.floor(rnd(i, 35, 9) * 100));
+          if (wear > .5 && rnd(i, 36, 9) < .35) b.classList.add('split');
+          b.style.setProperty('--wear', wear.toFixed(2)); b.style.setProperty('--rot', ((rnd(i, 37, 9) - .5) * .12).toFixed(2) + 'deg');
+          b.style.setProperty('--fam', FAMS[Math.floor(rnd(i, 41, 9) * FAMS.length)]);
+          ['a', 'b', 'c', 'd'].forEach((k, n) => b.style.setProperty('--cj-' + k, (rnd(i, 43 + n, 9) * 1.4).toFixed(1) + 'px'));
+          const cat = ['SD', 'LP', 'ST', 'XL', 'MS'][Math.floor(rnd(i, 50, 9) * 5)] + ' ' + (1000 + Math.floor(rnd(i, 51, 9) * 8999));
+          queueMicrotask(() => { // runs once the spine markup below exists
+            b.querySelector('.rec-cat').textContent = cat;
+            tone(b, fallbackRGB(i), wear); // placeholder colour until the cover has been sampled
+            sampleCover(it.img).then(c => { if (c) tone(b, c, wear); });
+          });
         } else {
           const room = (W < 600 ? Math.min(W - 70, 320) : 340) - 26 - 8 - 20 - 40; // case width minus hinge, margins, padding, grade badge
           b.style.setProperty('--af', Math.max(5, Math.min(13, (room * .52) / (it.artist.length * .86))).toFixed(1) + 'px');
         }
-        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine">${cd ? '<i class="rec-hinge"></i>' : `<img class="rec-chip" alt="" src="${url}">`}<span class="rec-t">${cd ? `<b>${esc(it.artist)}</b><i>${esc(it.name)}</i>` : `<b>${esc(it.name)}</b><i>${esc(it.artist)}</i>`}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
+        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine">${cd ? '<i class="rec-hinge"></i>' : `<img class="rec-chip" alt="" src="${url}">`}${cd ? '' : '<i class="rec-wear"></i>'}<span class="rec-t">${cd ? `<b>${esc(it.artist)}</b><i>${esc(it.name)}</i>` : `<b>${esc(it.name)}</b><i>${esc(it.artist)}</i>`}</span>${cd ? '' : '<em class="rec-cat"></em>'}${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);
       }
       inner.appendChild(row);
