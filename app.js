@@ -485,13 +485,15 @@ function mountGallery(root, all, onPick) {
     if (!cd) {
       // One or more stacks of records lying on their sides, spines out. Bands are identical; they grow to use the screen.
       const bay = W >= 1000, availW = Math.min(W - (bay ? bayR + 100 : 40), 1500), availH = H - (phone ? 330 : 270) - (bay ? 0 : 100); // 'bay': a column on the right is kept for the one fixed cover spot
+      // Records are always the same standard size, however many there are: more records mean more stacks, then scrolling.
       let best = null;
       for (let k = 1; k <= (phone ? 1 : 3); k++) {
-        const per = Math.ceil(n / k), band = Math.min(40, Math.floor(availH / per)), sw = Math.min(980, Math.floor((availW - (k - 1) * 56) / k));
-        if (k > 1 && sw < (n > 80 ? 270 : 400)) continue;
-        if (!best || Math.max(10, band) > Math.max(10, best.band) + 3 || (Math.max(10, best.band) <= 12 && Math.max(10, band) >= Math.max(10, best.band))) best = { per, band, sw }; // at the floor, more stacks mean less scrolling
+        const per = Math.ceil(n / k), sw = Math.min(980, Math.floor((availW - 80 - (k - 1) * 56) / k));
+        if (k > 1 && sw < 340) continue;
+        best = { per, band: 40, sw };
+        if (per * 40 <= availH) break;
       }
-      w = Math.max(10, best.band); S = phone ? Math.min(W - 56, 560) : best.sw; groups = chunk(items, best.per);
+      w = best.band; S = phone ? Math.min(W - 56, 560) : best.sw; groups = chunk(items, best.per);
     } else {
       // Jewel cases on their sides in as many columns as fit, as large as the screen allows.
       const bay = W >= 1000, availW = Math.min(W - (bay ? bayR + 100 : phone ? 36 : 40), 1500), availH = H - (phone ? 330 : 300) - (bay ? 0 : 100);
