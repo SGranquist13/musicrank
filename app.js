@@ -464,6 +464,22 @@ function mountGallery(root, all, onPick) {
           b.style.setProperty('--vh', bh + 'px'); b.style.setProperty('--vw', (S - Math.round(rnd(i, 28, 9) * 18)) + 'px');
           b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 16).toFixed(1) + 'px');
           b.style.setProperty('--tf', (bh >= 30 ? 14 : bh >= 26 ? 13 : 12) + 'px');
+          // A real-looking sleeve spine: paper stock, printed lettering, and wear that grows with the album's age.
+          const PAPER = [['#efe6d0', 0], ['#e6d9b8', 0], ['#f4f1e8', 0], ['#d3c19a', 0], ['#c8372d', 1], ['#243b6b', 1], ['#1d5c63', 1], ['#dba92b', 0], ['#171615', 1], ['#7d2530', 1], ['#35603f', 1], ['#e0742c', 0], ['#bfb299', 0], ['#2d2c31', 1], ['#e8b4b0', 0], ['#9fb7c9', 0]];
+          const [paper, dark] = PAPER[Math.floor(rnd(i, 31, 9) * PAPER.length)], stripe = PAPER[Math.floor(rnd(i, 32, 9) * PAPER.length)][0];
+          const yr = parseInt(it.year, 10), age = Number.isFinite(yr) ? Math.min(1, Math.max(0, (new Date().getFullYear() - yr) / 55)) : .4;
+          const wear = Math.min(1, age * .85 + rnd(i, 33, 9) * .22);
+          const dec = Math.floor(rnd(i, 34, 9) * 5), set = (k, v) => b.style.setProperty(k, v);
+          set('--paper', paper); set('--stripe', stripe === paper ? '#171615' : stripe);
+          set('--pink', dark ? (rnd(i, 35, 9) < .3 ? '#f2d34a' : '#f3ead3') : '#1c1a17');
+          set('--wear', wear.toFixed(2)); set('--rot', ((rnd(i, 36, 9) - .5) * .5).toFixed(2) + 'deg');
+          set('--b1x', Math.round(rnd(i, 37, 9) * 100) + '%'); set('--b2x', Math.round(rnd(i, 38, 9) * 100) + '%');
+          set('--sc1', Math.round(5 + rnd(i, 39, 9) * 88) + '%'); set('--sc2', Math.round(5 + rnd(i, 40, 9) * 88) + '%');
+          set('--tl', dec === 1 || dec === 4 ? '9%' : '18px');
+          set('--deco', ['none', `linear-gradient(90deg,var(--stripe) 0 7%,transparent 7%)`, `linear-gradient(270deg,var(--stripe) 0 6%,transparent 6%)`, `linear-gradient(180deg,var(--stripe) 0 14%,transparent 14%)`, `linear-gradient(90deg,var(--stripe) 0 6%,transparent 6% 94%,var(--stripe) 94%)`][dec]);
+          set('--fam', ['"Helvetica Neue",Arial,sans-serif', 'Georgia,"Times New Roman",serif', '"Arial Narrow","Helvetica Neue Condensed",Arial,sans-serif', '"Courier New",monospace', 'Impact,"Arial Black",sans-serif'][Math.floor(rnd(i, 41, 9) * 5)]);
+          set('--up', rnd(i, 42, 9) < .7 ? 'uppercase' : 'none');
+          ['a', 'b', 'c', 'd'].forEach((k, n) => set('--cj-' + k, (rnd(i, 43 + n, 9) * 2.6).toFixed(1) + 'px'));
           // The artist is never cut: its type keeps shrinking until the whole name fits.
           b.style.setProperty('--af', Math.max(5, Math.min(bh >= 28 ? 13 : 11.5, (room * .46) / (it.artist.length * .64))).toFixed(1) + 'px');
         } else {
