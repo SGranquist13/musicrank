@@ -464,6 +464,11 @@ function mountGallery(root, all, onPick) {
           b.dataset.s = Math.floor(rnd(i, 26, 9) * 3);
         }
         if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
+        if (!cd) {
+          // Shrink long titles and artists a step so they fit the spine instead of being cut off.
+          const avail = S - (w + 8) - 52, fit = (len, max, min) => Math.max(min, Math.min(max, Math.floor(avail / (Math.max(len, 1) * .56))));
+          b.style.setProperty('--tf', fit(it.name.length, 16, 11) + 'px'); b.style.setProperty('--af', fit(it.artist.length, 12.5, 10) + 'px');
+        }
         b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine">${cd ? '<i class="rec-hinge"></i>' : `<img class="rec-chip" alt="" src="${url}">`}<span class="rec-t">${cd ? `<b>${esc(it.artist)}</b><i>${esc(it.name)}</i>` : `<b>${esc(it.name)}</b><i>${esc(it.artist)}</i>`}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);
       }
@@ -652,7 +657,7 @@ function home() {
   view.innerHTML = `<section class="overlay home-ui">
     ${mine.length ? '' : `<div class="hero">
       <span class="hero-kick">MusicRank</span>
-      <h1>Rank every song.<br><em>Own every album.</em></h1>
+      <h1>Rank every song.<br><em>Collect every album.</em></h1>
       <p>Grade an artist's songs from S to F and watch their albums sort themselves.</p>
       <form class="hero-search" role="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
         <input type="search" placeholder="Search any artist" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false">
