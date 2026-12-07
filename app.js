@@ -431,17 +431,18 @@ function mountGallery(root, all, onPick) {
     if (!n) return;
     let S, groups, w;
     if (!cd) {
-      w = 54; const maxPer = Math.max(3, Math.floor((W - 140) / (w + 4)));
-      const fit = Math.max(1, Math.floor((H - 250) / 304));
+      // Tall, wide LP spines: bigger than before so the type is readable. Rows scroll if they can't all fit.
+      w = 58; const maxPer = Math.max(3, Math.floor((W - (W < 600 ? 56 : 140)) / (w + 6)));
+      const fit = Math.max(1, Math.floor((H - 220) / 330));
       const rowsN = Math.max(1, Math.ceil(n / maxPer), Math.min(fit, Math.ceil(n / 5)));
-      S = Math.round(Math.max(150, Math.min(260, (H - 250) / rowsN - 64)));
+      S = Math.round(Math.max(250, Math.min(380, (H - 220) / rowsN - 70)));
       groups = chunk(items, Math.ceil(n / rowsN));
     } else {
-      w = 30; S = 230;
-      const m = Math.max(5, Math.min(14, Math.floor((H - 300) / 33)));
+      w = 36; S = 230;
+      const m = Math.max(5, Math.min(16, Math.floor((H - 280) / 36)));
       groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
     }
-    shelfS = S; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? '290px' : '230px');
+    shelfS = Math.min(S, 290); shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', shelfS + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? (W < 600 ? Math.min(W - 70, 320) : 340) + 'px' : '230px');
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
@@ -451,8 +452,19 @@ function mountGallery(root, all, onPick) {
         b.setAttribute('aria-label', `${it.name} by ${it.artist}${it.tier ? ', graded ' + it.tier : ''}`);
         const url = esc(art(it.img, 300));
         b.style.setProperty('--cv', `url("${url}")`);
+        if (cd) {
+          // Jewel case on its side: staggered a little, paper spine in its own ink colour and lettering style.
+          const INK = ['#ffd84a', '#ffffff', '#ff8a4c', '#62e3ff', '#ff6aa8', '#a6ff7e', '#f4f1e8'];
+          b.style.setProperty('--ink', INK[Math.floor(rnd(i, 21, 9) * INK.length)]);
+          b.style.setProperty('--sx', ((rnd(i, 22, 9) - .5) * 20).toFixed(1) + 'px');
+          b.style.setProperty('--rot', ((rnd(i, 23, 9) - .5) * .9).toFixed(2) + 'deg');
+          b.dataset.f = Math.floor(rnd(i, 24, 9) * 3);
+        } else {
+          b.style.setProperty('--w', (w - 8 + Math.round(rnd(i, 25, 9) * 16)) + 'px');
+          b.dataset.s = Math.floor(rnd(i, 26, 9) * 3);
+        }
         if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
-        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine"><img class="rec-chip" alt="" src="${url}"><span class="rec-t"><b>${esc(it.name)}</b><i>${esc(it.artist)}</i></span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
+        b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine">${cd ? '<i class="rec-hinge"></i>' : `<img class="rec-chip" alt="" src="${url}">`}<span class="rec-t">${cd ? `<b>${esc(it.artist)}</b><i>${esc(it.name)}</i>` : `<b>${esc(it.name)}</b><i>${esc(it.artist)}</i>`}</span>${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);
       }
       inner.appendChild(row);

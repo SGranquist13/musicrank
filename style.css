@@ -753,7 +753,7 @@ body.modal-open .toast{bottom:76px}
 .rec-tier{z-index:1;display:grid}
 .g-shelf.vinyl .rec-tier{left:50%;bottom:9px;transform:translateX(-50%)}
 .g-shelf.cd .rec-tier{bottom:auto;top:50%;transform:translateY(-50%);min-width:20px;height:18px;padding:0 5px;font-size:11px;border-radius:5px;left:auto;right:10px}
-.rec-face{position:absolute;z-index:3;left:var(--fx,0);top:var(--fy,0);width:var(--rs);height:var(--rs);border-radius:6px;overflow:hidden;background:#111;opacity:0;pointer-events:none;transform:scale(.3);transform-origin:var(--to,50% 50%);box-shadow:0 30px 70px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.18);transition:opacity .2s,transform .5s var(--spring)}
+.rec-face{position:absolute;z-index:3;left:var(--fx,0);top:var(--fy,0);width:var(--fs,var(--rs));height:var(--fs,var(--rs));border-radius:6px;overflow:hidden;background:#111;opacity:0;pointer-events:none;transform:scale(.3);transform-origin:var(--to,50% 50%);box-shadow:0 30px 70px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.18);transition:opacity .2s,transform .5s var(--spring)}
 .rec-face img{width:100%;height:100%;object-fit:cover;display:block}
 .rec-face b,.rec-face em{position:absolute;left:12px;right:12px;font-style:normal;text-shadow:0 1px 8px rgba(0,0,0,.7)}
 .rec-face::after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 58%,rgba(0,0,0,.78))}
@@ -761,7 +761,7 @@ body.modal-open .toast{bottom:76px}
 .rec-face em{bottom:11px;z-index:1;font:500 12px/1 var(--font);color:#c9c9ce}
 .g-shelf.cd .rec-face{border-radius:3px;box-shadow:0 30px 70px rgba(0,0,0,.75),inset 10px 0 0 rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.22)}
 .g-shelf.cd .rec-face::before{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,.34),rgba(255,255,255,0) 38%,rgba(255,255,255,.1) 62%,rgba(255,255,255,0))}
-.rec-disc{position:absolute;z-index:2;left:var(--dx,0);top:var(--dy,0);width:calc(var(--rs) * .94);height:calc(var(--rs) * .94);border-radius:50%;opacity:0;pointer-events:none;transform:translateX(-55%);transition:opacity .25s,transform .55s var(--spring);background:radial-gradient(circle,transparent 0 4%,#0a0a0b 4% 6%,transparent 6%),repeating-radial-gradient(circle,#0c0c0d 0 2px,#17171a 2px 3px);box-shadow:0 18px 40px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1)}
+.rec-disc{position:absolute;z-index:2;left:var(--dx,0);top:var(--dy,0);width:calc(var(--fs,var(--rs)) * .94);height:calc(var(--fs,var(--rs)) * .94);border-radius:50%;opacity:0;pointer-events:none;transform:translateX(-55%);transition:opacity .25s,transform .55s var(--spring);background:radial-gradient(circle,transparent 0 4%,#0a0a0b 4% 6%,transparent 6%),repeating-radial-gradient(circle,#0c0c0d 0 2px,#17171a 2px 3px);box-shadow:0 18px 40px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1)}
 .rec-disc::before{content:'';position:absolute;inset:32%;border-radius:50%;background:var(--cv) center/cover;box-shadow:0 0 0 2px #111}
 .rec-disc::after{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(255,255,255,.16),transparent 20%,rgba(255,255,255,.12) 50%,transparent 70%,rgba(255,255,255,.16))}
 .rec:hover,.rec:focus-visible,.rec.on{z-index:9;outline:none}
@@ -881,3 +881,36 @@ body.on-search .gallery.bg,body.on-search .gallery.bg *{pointer-events:none!impo
   .more-hint span{font-size:14px;white-space:nowrap}
   .more-hint span::after{content:'';width:7px;height:7px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg) translate(2px,2px);margin-left:2px}
 }
+
+/* ---- Vinyl: tall LP spines in sleeve whites, greys and blacks, type big enough to read ---- */
+.g-shelf.vinyl .rec{width:var(--w,var(--rw))}
+.g-shelf.vinyl .rec-spine{--bg:linear-gradient(90deg,#1c1c1f,#2a2a2e 20%,#222226 80%,#18181b);--ink:#f5f5f7;--ink2:#a4a4ab;background:var(--bg);border-radius:2px 2px 1px 1px}
+.g-shelf.vinyl .rec[data-s="0"] .rec-spine{--bg:linear-gradient(90deg,#c9c6bf,#ebe9e3 22%,#e2dfd8 78%,#b9b6af);--ink:#141416;--ink2:#55555b}
+.g-shelf.vinyl .rec[data-s="1"] .rec-spine{--bg:linear-gradient(90deg,#6a6a70,#8d8d94 22%,#85858c 78%,#5f5f65);--ink:#0c0c0e;--ink2:#2c2c31}
+.g-shelf.vinyl .rec-spine::after{background:linear-gradient(90deg,rgba(255,255,255,.18),transparent 16%,transparent 78%,rgba(0,0,0,.35)),linear-gradient(180deg,rgba(0,0,0,.18),transparent 8%,transparent 94%,rgba(0,0,0,.25))}
+.g-shelf.vinyl .rec-chip{left:6px;top:8px;width:calc(var(--w,var(--rw)) - 12px);height:calc(var(--w,var(--rw)) - 12px)}
+.g-shelf.vinyl .rec-t{top:calc(var(--w,var(--rw)) + 8px);bottom:44px;padding:0 10px;gap:4px;color:var(--ink)}
+.g-shelf.vinyl .rec-t b{font:700 16px/1.15 var(--font);letter-spacing:.01em;text-shadow:none;white-space:nowrap}
+.g-shelf.vinyl .rec-t i{font:600 12.5px/1.2 var(--font);color:var(--ink2);text-shadow:none}
+.g-shelf.vinyl .rec-t{writing-mode:vertical-rl;flex-direction:column}
+.g-row{gap:3px}
+
+/* ---- CD rack: jewel cases lying on their sides. Clear plastic rims, hinge end, paper spine in the album's own colours ---- */
+.g-shelf.cd .g-in{gap:56px}
+.g-shelf.cd .tower{gap:0;padding:0 0 14px;background:none;box-shadow:none;border-radius:0;position:relative}
+.g-shelf.cd .tower::after{content:'';position:absolute;left:-18px;right:-18px;bottom:0;height:14px;border-radius:4px;background:linear-gradient(#45454b,#222226);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 22px 34px rgba(0,0,0,.65)}
+.g-shelf.cd .rec{width:var(--rl);height:var(--rw);translate:var(--sx,0) 0;rotate:var(--rot,0deg);margin-bottom:-2px}
+.g-shelf.cd .rec-spine{inset:0;border-radius:2px;overflow:hidden;background:linear-gradient(180deg,rgba(255,255,255,.34),rgba(255,255,255,.1) 14%,rgba(255,255,255,.05) 50%,rgba(255,255,255,.12) 86%,rgba(255,255,255,.3));box-shadow:inset 0 0 0 1px rgba(255,255,255,.34),inset 0 1px 0 rgba(255,255,255,.7),inset 0 -1px 0 rgba(255,255,255,.4),0 6px 10px rgba(0,0,0,.45);backdrop-filter:none}
+.g-shelf.cd .rec-spine::after{inset:0;background:linear-gradient(90deg,rgba(255,255,255,.2),transparent 10%,transparent 92%,rgba(255,255,255,.28));z-index:3}
+.rec-hinge{position:absolute;left:0;top:0;bottom:0;width:22px;z-index:2;background:linear-gradient(180deg,rgba(255,255,255,.4),rgba(255,255,255,.12) 40%,rgba(255,255,255,.2)),repeating-linear-gradient(180deg,#8a8a90 0 3px,#4a4a50 3px 6px);border-right:1px solid rgba(255,255,255,.4)}
+.rec-hinge::before,.rec-hinge::after{content:'';position:absolute;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:#2a2a2e;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.rec-hinge::before{left:5px}.rec-hinge::after{left:13px}
+.g-shelf.cd .rec-spine::before{content:'';position:absolute;z-index:0;left:24px;right:8px;top:4px;bottom:4px;border-radius:1px;background:var(--cv) center/cover;filter:blur(10px) saturate(1.6) brightness(.78);transform:scale(1.6);clip-path:inset(0)}
+.g-shelf.cd .rec-t{z-index:1;left:26px;right:8px;top:4px;bottom:4px;padding:0 10px;gap:10px;align-items:center;background:linear-gradient(180deg,rgba(0,0,0,.32),rgba(0,0,0,.18) 50%,rgba(0,0,0,.34));box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);color:var(--ink,#fff)}
+.g-shelf.cd .rec-t b{font:800 13px/1 var(--font);text-transform:uppercase;letter-spacing:.07em;color:var(--ink,#fff);text-shadow:0 1px 2px rgba(0,0,0,.65);flex:0 1 auto;max-width:55%}
+.g-shelf.cd .rec-t i{font:600 13px/1 var(--font);color:var(--ink,#fff);text-shadow:0 1px 2px rgba(0,0,0,.65);opacity:.95;flex:1 1 0;min-width:0}
+.g-shelf.cd .rec[data-f="1"] .rec-t b{font-style:italic;text-transform:none;letter-spacing:0;font-size:14px}
+.g-shelf.cd .rec[data-f="2"] .rec-t i{font-style:italic;font-weight:500}
+.g-shelf.cd .rec-tier{right:14px;z-index:4;height:16px;min-width:18px;font-size:10.5px;border-radius:4px}
+.g-shelf.cd .rec-t{padding-right:40px}
+@media(max-width:820px){.g-shelf.vinyl .rec-t b{font-size:15px}}
