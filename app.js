@@ -422,7 +422,7 @@ function mountGallery(root, all, onPick) {
 
   // ---- Shelf views (5 vinyl, 6 CDs): records stand spine-out; hover or focus pulls one out to show its cover.
   const shelf = document.createElement('div'); shelf.className = 'g-shelf'; shelf.hidden = true; root.appendChild(shelf);
-  let shelfSig = '', shelfItems = [], ver = 0, shelfS = 200;
+  let shelfSig = '', shelfItems = [], ver = 0, shelfS = 200, prev = null;
   const isShelf = () => variant >= 5;
   const chunk = (a, k) => Array.from({ length: Math.ceil(a.length / k) }, (_, i) => a.slice(i * k, i * k + k));
   // ---- Vinyl spines: colour from the cover art ----
@@ -477,35 +477,36 @@ function mountGallery(root, all, onPick) {
   }
   function renderShelf() {
     const cd = variant === 6, n = items.length;
-    shelf.className = 'g-shelf ' + (cd ? 'cd' : 'vinyl'); shelf.innerHTML = ''; shelfItems = [];
+    shelf.className = 'g-shelf ' + (cd ? 'cd' : 'vinyl'); shelf.innerHTML = ''; shelfItems = []; prev = null;
     if (!n) return;
     let S, groups, w, F = Math.round(Math.max(220, Math.min(380, H * .5)));
-    const phone = W < 600;
+    const phone = W < 600, P = Math.round(Math.min(F, 300)), bayR = Math.round(P * 1.28 + 70); // P: cover size in the fixed preview spot
+    shelf.style.paddingLeft = W >= 1000 ? '40px' : ''; shelf.style.paddingRight = W >= 1000 ? bayR + 'px' : ''; shelf.style.paddingTop = W >= 1000 ? '' : '170px';
     if (!cd) {
       // One or more stacks of records lying on their sides, spines out. Bands are identical; they grow to use the screen.
-      const bay = W >= 1000, availW = Math.min(W - (bay ? 500 : 40), 1500), availH = H - (phone ? 330 : 270); // 'bay': side margins kept free for the pulled-out cover
+      const bay = W >= 1000, availW = Math.min(W - (bay ? bayR + 100 : 40), 1500), availH = H - (phone ? 330 : 270) - (bay ? 0 : 100); // 'bay': a column on the right is kept for the one fixed cover spot
       let best = null;
       for (let k = 1; k <= (phone ? 1 : 3); k++) {
         const per = Math.ceil(n / k), band = Math.min(40, Math.floor(availH / per)), sw = Math.min(980, Math.floor((availW - (k - 1) * 56) / k));
-        if (k > 1 && sw < 400) continue;
-        if (!best || band > best.band + 3) best = { per, band, sw };
+        if (k > 1 && sw < (n > 80 ? 270 : 400)) continue;
+        if (!best || Math.max(10, band) > Math.max(10, best.band) + 3 || (Math.max(10, best.band) <= 12 && Math.max(10, band) >= Math.max(10, best.band))) best = { per, band, sw }; // at the floor, more stacks mean less scrolling
       }
       w = Math.max(10, best.band); S = phone ? Math.min(W - 56, 560) : best.sw; groups = chunk(items, best.per);
     } else {
       // Jewel cases on their sides in as many columns as fit, as large as the screen allows.
-      const bay = W >= 1000, availW = Math.min(W - (bay ? 500 : phone ? 36 : 40), 1500), availH = H - (phone ? 330 : 300);
+      const bay = W >= 1000, availW = Math.min(W - (bay ? bayR + 100 : phone ? 36 : 40), 1500), availH = H - (phone ? 330 : 300) - (bay ? 0 : 100);
       let best = null;
       for (let c = 1; c <= (phone ? 1 : 4); c++) {
         const per = Math.ceil(n / c), ch = Math.min(phone ? 44 : 64, Math.floor((availH - 24) / per)), rl = Math.min(560, Math.floor((availW - (c - 1) * 56) / c) - 24);
-        if (c > 1 && rl < 300) continue;
-        if (!best || ch > best.ch + 3) best = { per, ch, rl: phone ? Math.min(W - 70, 330) : rl };
+        if (c > 1 && rl < (n > 80 ? 250 : 300)) continue;
+        if (!best || ch > best.ch + 3 || (Math.max(26, best.ch) <= 28 && Math.max(26, ch) >= Math.max(26, best.ch))) best = { per, ch, rl: phone ? Math.min(W - 70, 330) : rl };
       }
       w = Math.max(26, best.ch); S = best.rl; groups = chunk(items, best.per);
     }
     shelfS = F; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', F + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', S + 'px');
     // Uniform lettering: most spines share one size (the median of what each needs); only the longest names go smaller.
     let uni = 0;
-    if (!cd) { const fs_ = items.map(it => fitPair(it.name, it.artist, S - w * 6.8, Math.min(17, w * .5), 20, true, true, .09)).sort((a, b) => a - b); uni = fs_[Math.floor(fs_.length * .5)]; }
+    if (!cd) { const fs_ = items.map(it => fitPair(it.name, it.artist, S - w * (phone ? 3.4 : 6.8), Math.min(17, w * .5), 20, true, true, .09)).sort((a, b) => a - b); uni = fs_[Math.floor(fs_.length * .5)]; }
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
@@ -525,7 +526,7 @@ function mountGallery(root, all, onPick) {
         } else b.dataset.s = Math.floor(rnd(i, 26, 9) * 5);
         if (!cd) {
           // Real records are all the same size and the spines are thin. Colour comes from the album's own cover.
-          const room = S - w * 6.8; // symmetric side space, so the lettering sits dead centre
+          const room = S - w * (phone ? 3.4 : 6.8); // symmetric side space, so the lettering sits dead centre
           b.style.setProperty('--vh', w + 'px'); b.style.setProperty('--vw', S + 'px');
           b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * Math.min(17, w * .6)).toFixed(1) + 'px');
           // Title and artist are both shown in full: one size, shrunk until the pair fits the spine.
@@ -558,46 +559,40 @@ function mountGallery(root, all, onPick) {
       inner.appendChild(row);
     }
     shelf.appendChild(inner);
+    // One fixed spot for the pulled-out cover: it never moves, never overlaps the stack and never takes the pointer.
+    prev = document.createElement('div'); prev.className = 'vprev'; prev.setAttribute('aria-hidden', 'true');
+    prev.innerHTML = '<i class="vp-disc"></i><div class="vp-cv"><img alt=""></div><div class="vp-t"><b></b><em></em><span class="vp-g"></span></div>';
+    if (W >= 1000) { prev.classList.add('bay'); prev.style.setProperty('--p', P + 'px'); prev.style.left = (W - bayR + 8) + 'px'; prev.style.top = Math.max(96, Math.round((H - P - 110) / 2)) + 'px'; }
+    shelf.appendChild(prev);
   }
   // Place the pulled-out cover so it stays on screen, and say where it grows from.
   function aim(rec) {
-    const cd = variant === 6, r = rec.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, S = shelfS;
-    // The side margins are kept free for the cover: it appears in the nearer margin, level with the record, covering nothing.
-    const tws = [...shelf.querySelectorAll('.tower')].map(t => t.getBoundingClientRect()), left = Math.min(...tws.map(t => t.left)), right = Math.max(...tws.map(t => t.right));
-    const spaceL = left - 24, spaceR = W - right - 24, prefer = cx < W / 2 ? -1 : 1;
-    const side = (prefer > 0 ? spaceR : spaceL) >= 190 ? prefer : spaceR >= spaceL ? 1 : -1, room = (side > 0 ? spaceR : spaceL) - 36; // minus room for the record's own slide
-    const st = (k, v) => rec.style.setProperty(k, v + 'px');
-    rec.style.setProperty('--side', side);
-    if (room >= 190) {
-      // Beside the stack: the record slides out toward the free side and its cover appears next to the pile, covering nothing.
-      const F = Math.min(S, room), fl = side > 0 ? right + 28 : left - 28 - F, ft = Math.max(72, Math.min(cy - F / 2, H - F - 150));
-      st('--fs', F); st('--fx', fl - r.left - side * 22); st('--fy', ft - r.top); st('--slide', side * 22);
-      st('--dx', fl + F / 2 + side * F * .42 - F * .47 - r.left - side * 22); st('--dy', ft - r.top + F * .03);
-      rec.style.setProperty('--to', `${(side > 0 ? r.right : r.left) - fl}px ${cy - ft}px`);
-      return;
-    }
-    // Narrow screens have no side room: the cover rises over the stack instead.
-    const need = cd ? S : S * 1.36, lift = cd ? 0 : 16;
-    const fl = W < need + 28 ? 14 : Math.min(Math.max(cx - S / 2, 14), W - need - 14);
-    const ft = Math.max(72, Math.min(cy - S / 2 - lift, Math.max(72, H - S - 150)));
-    st('--fs', Math.min(S, W - 28)); st('--slide', 14); st('--fx', fl - r.left); st('--fy', ft - r.top + lift); st('--dx', fl - r.left + S * .42); st('--dy', ft - r.top + lift + S * .03);
-    rec.style.setProperty('--side', 1); rec.style.setProperty('--to', `${cx - fl}px ${cy - ft}px`);
+    const it = shelfItems[+rec.dataset.i]; if (!it || !prev) return;
+    rec.style.setProperty('--side', 1); rec.style.setProperty('--slide', '22px'); // the record slides out toward the cover
+    if (prev.dataset.i === rec.dataset.i && prev.classList.contains('show')) return;
+    prev.dataset.i = rec.dataset.i;
+    const img = prev.querySelector('img'); img.src = art(it.img, 600); prev.style.setProperty('--cv', `url("${art(it.img, 300)}")`);
+    prev.querySelector('b').textContent = it.name; prev.querySelector('em').textContent = it.artist + (it.year ? ' · ' + it.year : '');
+    const g = prev.querySelector('.vp-g'); g.textContent = it.tier || ''; g.hidden = !it.tier;
+    prev.classList.remove('swap'); void prev.offsetWidth; prev.classList.add('show', 'swap');
   }
+  const hidePrev = () => prev?.classList.remove('show');
   shelf.addEventListener('pointerover', e => { const r = e.target.closest('.rec'); if (r && !r.contains(e.relatedTarget)) aim(r); });
   shelf.addEventListener('focusin', e => { const r = e.target.closest('.rec'); if (r) aim(r); });
   const noHover = matchMedia('(hover: none)');
-  const unpull = () => shelf.querySelectorAll('.rec.on').forEach(r => r.classList.remove('on'));
+  const unpull = () => { shelf.querySelectorAll('.rec.on').forEach(r => r.classList.remove('on')); hidePrev(); };
+  shelf.addEventListener('pointerleave', () => { if (!noHover.matches && !shelf.querySelector('.rec.on')) hidePrev(); });
   shelf.addEventListener('click', e => {
     const b = e.target.closest('.rec');
     if (!b) { unpull(); return; }
     // Touch has no hover: the first tap pulls the record out, the second opens it.
     if (noHover.matches && !b.classList.contains('on')) { unpull(); aim(b); b.classList.add('on'); return; }
-    if (shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face'));
+    if (shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], prev?.classList.contains('show') ? prev.querySelector('img') : b);
   });
   // Scroll-driven reveal: with the pointer over a stack, the wheel walks the pulled-out record up and down it, like a carousel.
   let wacc = 0, wheelAt = 0;
   shelf.addEventListener('wheel', e => {
-    if (variant !== 5) return;
+    if (variant !== 5 || shelf.scrollHeight > shelf.clientHeight + 4) return; // a tall collection scrolls normally
     const t = [...shelf.querySelectorAll('.vstack')].find(v => { const r = v.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
     if (!t) return;
     const recs = [...t.querySelectorAll('.rec')];
@@ -761,7 +756,21 @@ function collection() {
       if (r.final) out.push({ ...itemOf(a, r.final), key });
     });
   }
+  if (IS_LOCAL) out.push(...devAlbums([...out, ...ownCovers()].map(x => x.img)));
   return out.sort((x, y) => TIERS.indexOf(x.tier) - TIERS.indexOf(y.tier));
+}
+// Developer test data (localhost only, never saved to the account): N generated albums to see the shelves at their worst.
+const devN = () => { try { return IS_LOCAL ? Math.max(0, +localStorage.getItem('mr-dev-n') || 0) : 0; } catch { return 0; } };
+function devAlbums(covers) {
+  const n = devN(); if (!n) return [];
+  const A = ['Neon', 'Velvet', 'Hollow', 'Golden', 'Midnight', 'Paper', 'Static', 'Glass', 'Salt', 'Electric', 'Quiet', 'Wild', 'Slow', 'Burning', 'Pale', 'Distant'], B = ['Hearts', 'Hours', 'Rivers', 'Machines', 'Summer', 'Echoes', 'Ghosts', 'Weather', 'Gardens', 'Signals', 'Mirrors', 'Roads', 'Teeth', 'Skies', 'Orchard', 'Letters'];
+  const names = ['The Marlowe Collective', 'Nia Okonkwo', 'Dust & Ember', 'Los Hermanos del Sol', 'Kid Parallax', 'Anna-Lena Vandenberghe-Whitcombe', 'Mono', 'Saint Cecilia and the Understudies', 'Juno Park', 'The Long Goodbyes', 'Tomasz Brzezinski', 'Orchard Kings'];
+  let x = 7; const r = () => (x = (x * 1664525 + 1013904223) % 4294967296) / 4294967296, TW = [0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 5];
+  const pool = covers.filter(Boolean), dot = c => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="hsl(${c} 45% 40%)"/></svg>`);
+  return Array.from({ length: n }, (_, i) => {
+    const t = TIERS[TW[Math.floor(r() * TW.length)]], nm = r() < .15 ? `${A[Math.floor(r() * 16)]} ${B[Math.floor(r() * 16)]}: The Complete Sessions (Deluxe Edition)` : `${A[Math.floor(r() * 16)]} ${B[Math.floor(r() * 16)]}`;
+    return { name: nm, artist: names[Math.floor(r() * names.length)], artistId: 9e8 + (i % 40), id: 9e8 + i, img: pool.length ? pool[i % pool.length] : dot(Math.floor(r() * 360)), year: String(1965 + Math.floor(r() * 60)), tier: t, key: 'dev' + i };
+  });
 }
 let gradeFilter = null;
 const GALS = [['0', 'Classic', 'Staggered wall'], ['1', 'Mosaic', 'Bento tiles'], ['2', 'Depth', 'Layered sizes'], ['3', 'Float', 'Gentle bob'], ['4', 'Breathe', 'Slow swell'], ['5', 'Vinyl shelf', 'Pull out a record'], ['6', 'CD rack', 'Pull out a case']];
@@ -785,6 +794,12 @@ function home() {
     </div>
   </section><button type="button" class="more-hint" aria-label="Open your music"><i class="mh-grab"></i><span>Your music</span></button>
   ${homePanel(mine)}<section id="playlists" hidden></section><!-- Reserved: "Your playlists" for a future Spotify connection. -->`;
+  if (IS_LOCAL) {
+    const d = document.createElement('div'); d.className = 'devbar';
+    d.innerHTML = `<span>Dev</span><button type="button" data-n="500">Load 500 test albums</button>${devN() ? `<button type="button" data-n="0">Clear ${devN()}</button>` : ''}`;
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; try { +b.dataset.n ? localStorage.setItem('mr-dev-n', String(devN() + +b.dataset.n)) : localStorage.removeItem('mr-dev-n'); } catch {} home(); };
+    view.appendChild(d);
+  }
   const curGal = () => bg?.variant?.() ?? 0;
   const markGal = () => {
     const v = curGal(), g = view.querySelector('.gal-switch');

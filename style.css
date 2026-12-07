@@ -1046,3 +1046,43 @@ body.on-search .gallery.bg,body.on-search .gallery.bg *{pointer-events:none!impo
 /* CD: no artwork on the spine, only a flat block of its colour */
 .g-shelf.cd .rec-spine::before{background:var(--cc,#555);filter:none;transform:none;opacity:.55;left:calc(var(--rw) * .6 + 6px);right:8px;top:4px;bottom:4px;clip-path:none}
 .g-shelf.cd .rec-t::before{background:var(--cc,#777);filter:saturate(1.4) brightness(1.3)}
+
+/* ---- One fixed cover spot for the vinyl and CD shelves (replaces the per-record popping covers) ---- */
+.g-shelf .rec-face,.g-shelf .rec-disc{display:none!important}
+.vprev{position:fixed;z-index:30;pointer-events:none;opacity:0;transition:opacity .22s}
+.vprev.show{opacity:1}
+.vprev .vp-cv{position:relative;z-index:2;border-radius:6px;overflow:hidden;background:#111;box-shadow:0 26px 60px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.16)}
+.vprev .vp-cv img{display:block;width:100%;height:100%;object-fit:cover}
+.vprev .vp-t{color:#f2f2f4;font:500 12px/1.2 var(--font)}
+.vprev .vp-t b{display:block;font-weight:700;font-size:15px;line-height:1.2;overflow-wrap:anywhere}
+.vprev .vp-t em{display:block;font-style:normal;color:#a9a9b0;margin-top:3px}
+.vprev .vp-g{position:absolute;display:inline-grid;place-items:center;min-width:26px;height:24px;padding:0 7px;border-radius:7px;background:rgba(255,255,255,.92);color:#111;font:700 13px var(--font)}
+.vprev .vp-g[hidden]{display:none}
+.vprev.swap .vp-cv{animation:vpIn .32s var(--spring,cubic-bezier(.2,.9,.3,1.2))}
+.vprev.swap .vp-disc{animation:vpDisc .45s var(--spring,cubic-bezier(.2,.9,.3,1.2))}
+@keyframes vpIn{from{transform:translateX(-26px);opacity:.2}to{transform:none;opacity:1}}
+@keyframes vpDisc{from{transform:translateX(-60%)}to{transform:none}}
+.vprev.bay{width:calc(var(--p) * 1.28)}
+.vprev.bay .vp-cv{width:var(--p);height:var(--p)}
+.vprev.bay .vp-disc{position:absolute;z-index:1;left:calc(var(--p) * .28);top:calc(var(--p) * .03);width:calc(var(--p) * .94);height:calc(var(--p) * .94);border-radius:50%;background:radial-gradient(circle,transparent 0 4%,#0a0a0b 4% 6%,transparent 6%),repeating-radial-gradient(circle,#0c0c0d 0 2px,#17171a 2px 3px);box-shadow:0 14px 34px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.1)}
+.vprev.bay .vp-disc::before{content:'';position:absolute;inset:32%;border-radius:50%;background:var(--cv) center/cover;box-shadow:0 0 0 2px #111}
+.vprev.bay .vp-disc::after{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(255,255,255,.16),transparent 20%,rgba(255,255,255,.12) 50%,transparent 70%,rgba(255,255,255,.16))}
+.g-shelf.cd .vprev .vp-disc{display:none}
+.g-shelf.cd .vprev .vp-cv{border-radius:3px;box-shadow:0 26px 60px rgba(0,0,0,.7),inset 10px 0 0 rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.22)}
+.vprev.bay .vp-t{margin-top:16px;padding-right:44px;width:var(--p);position:relative}
+.vprev.bay .vp-g{right:0;top:0}
+.vprev:not(.bay){top:62px;left:50%;translate:-50% 0;width:min(460px,calc(100vw - 28px));display:flex;gap:14px;align-items:center;padding:10px 14px 10px 10px;border-radius:16px;background:rgba(28,28,32,.72);backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);box-shadow:0 0 0 1px rgba(255,255,255,.1),0 14px 40px rgba(0,0,0,.5)}
+.vprev:not(.bay) .vp-disc{display:none}
+.vprev:not(.bay) .vp-cv{flex:none;width:84px;height:84px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.vprev:not(.bay) .vp-t{position:relative;flex:1;min-width:0;padding-right:36px}
+.vprev:not(.bay) .vp-t b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vprev:not(.bay) .vp-g{right:0;top:0}
+.g-shelf.wheeling .rec:not(.on):hover{transform:none}
+.devbar{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;gap:6px;align-items:center;padding:5px 6px 5px 10px;border-radius:999px;background:rgba(30,30,34,.7);backdrop-filter:blur(16px);box-shadow:0 0 0 1px rgba(255,255,255,.1);font:600 11px var(--font);color:#8d8d95}
+.devbar button{font:inherit;color:#e6e6ea;background:rgba(255,255,255,.1);border:0;border-radius:999px;padding:5px 10px;cursor:pointer}
+.devbar button:hover{background:rgba(255,255,255,.18)}
+@media (max-width:599px){
+.g-shelf.vinyl .rec-cat{display:none}
+.g-shelf.vinyl .rec-t{left:calc(var(--vh) * 1.7);right:calc(var(--vh) * 1.7)}
+.devbar{display:none}
+}
