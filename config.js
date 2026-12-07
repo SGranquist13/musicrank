@@ -5,5 +5,5 @@
 window.MR_CONFIG = {
   supabaseUrl: 'https://gxxteedpgrjivyxvcumj.supabase.co',        // e.g. https://abcdxyz.supabase.co
   supabaseAnonKey: 'sb_publishable_YjGUT26lA1Zq7IhBHREi5w_fR5nEy1x',    // the "anon" / publishable key
-  turnstileSiteKey: '',   // Cloudflare Turnstile site key (bot check on sign-in / sign-up)
+  turnstileSiteKey: '0x4AAAAAAGjfgReWc86LW_hg',   // Cloudflare Turnstile site key (bot check on sign-in / sign-up)
 };
