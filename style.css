@@ -933,3 +933,10 @@ body.on-search .gallery.bg,body.on-search .gallery.bg *{pointer-events:none!impo
 .g-shelf.cd .rec-t b{max-width:44%}
 .g-shelf.cd .rec-t i{flex:1 1 0}
 @media(max-width:820px){.g-shelf.vinyl .rec-t b{font-size:var(--tf,15px)}}
+
+/* Artist names are never truncated: lettering shrinks (see --af) instead of ending in an ellipsis. */
+.g-shelf.vinyl .rec-t i{text-overflow:clip;overflow:visible;flex:none}
+.g-shelf.cd .rec-t b{font-size:var(--af,13px);max-width:none;flex:none;overflow:visible;text-overflow:clip}
+.g-shelf.cd .rec[data-f="1"] .rec-t b{font-size:var(--af,13px)}
+.g-shelf.cd .rec-t i{flex:1 1 0;min-width:0}
+.g-shelf.vinyl .rec-t b,.g-shelf.vinyl .rec-t i{max-height:none;overflow:visible;text-overflow:clip;flex:none}
