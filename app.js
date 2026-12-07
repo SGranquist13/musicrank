@@ -541,7 +541,7 @@ function mountGallery(root, all, onPick) {
     if (sm) { layoutSmall(); rail.hide(); requestAnimationFrame(frame); return; }
     if (!drag) { ox += vx; oy += vy; const fr = still ? .8 : .9; vx *= fr; vy *= fr;
       // Drift only after a few seconds without input, easing in; never when motion is calmed.
-      if (!still && idle > 4000 && Math.abs(vx) + Math.abs(vy) < .08) ox -= (explore ? .25 : .12) * Math.min(1, (idle - 4000) / 2000); }
+      if (!still && idle > 2000 && Math.abs(vx) + Math.abs(vy) < .08) ox -= (explore ? .25 : .12) * Math.min(1, (idle - 2000) / 1000); }
     const M = margin(), spanX = cols * cell, spanY = rows * cell, T = cell - 34;
     const stride = items.length < 24 ? Math.max(2, Math.round(items.length * .43)) : G;
     const pick = (k, rr) => items[(mod(k, G) + mod(rr, GR) * stride) % items.length] || null;
