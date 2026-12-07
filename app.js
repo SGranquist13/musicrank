@@ -426,7 +426,14 @@ function mountGallery(root, all, onPick) {
   const isShelf = () => variant >= 5;
   const chunk = (a, k) => Array.from({ length: Math.ceil(a.length / k) }, (_, i) => a.slice(i * k, i * k + k));
   // ---- Vinyl spines: colour from the cover art ----
-  const BAND = 14, FAMS = ['"Helvetica Neue",Helvetica,Arial,sans-serif', '"Arial Narrow","Helvetica Neue",Arial,sans-serif', 'Georgia,"Times New Roman",serif', '"Helvetica Neue",Arial,sans-serif'];
+  const FAMS = ['"Helvetica Neue",Helvetica,Arial,sans-serif', '"Arial Narrow","Helvetica Neue",Arial,sans-serif', 'Georgia,"Times New Roman",serif', '"Helvetica Neue",Arial,sans-serif'];
+  // Text measurement, so lettering can be sized to fit and never has to be cut.
+  const mctx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+  const emW = (str, wt) => { if (!mctx) return str.length * .62; mctx.font = `${wt} 100px "Helvetica Neue",Helvetica,Arial,sans-serif`; return mctx.measureText(str).width / 100; };
+  function fitPair(title, artist, room, maxF, gap, upT, upA, track) {
+    const wT = emW(upT ? title.toUpperCase() : title, 700) + title.length * track, wA = emW(upA ? artist.toUpperCase() : artist, 600) + artist.length * track;
+    return Math.max(4, Math.min(maxF, (room - gap) / ((wT + wA) * 1.08)));
+  }
   const swatch = new Map();
   // Dominant colour of a cover: a small canvas, a coarse colour histogram weighted toward saturated pixels.
   // If the image host doesn't allow canvas reads (CORS), this resolves null and the placeholder colour stays.
@@ -472,19 +479,30 @@ function mountGallery(root, all, onPick) {
     const cd = variant === 6, n = items.length;
     shelf.className = 'g-shelf ' + (cd ? 'cd' : 'vinyl'); shelf.innerHTML = ''; shelfItems = [];
     if (!n) return;
-    let S, groups, w;
+    let S, groups, w, F = Math.round(Math.max(220, Math.min(380, H * .5)));
+    const phone = W < 600;
     if (!cd) {
-      // A stack of records lying on their sides, spines out: thin full-width bands of varying height.
-      // S = stack width; the pulled-out cover stays a fixed size (shelfS, set below).
-      w = BAND; S = W < 600 ? Math.min(W - 56, 560) : Math.min(620, Math.floor((W - 160) / (n > 22 ? 2 : 1)));
-      const m = Math.max(10, Math.floor((H - 260) / BAND));
-      groups = chunk(items, Math.ceil(n / Math.ceil(n / m)));
+      // One or more stacks of records lying on their sides, spines out. Bands are identical; they grow to use the screen.
+      const bay = W >= 1000, availW = Math.min(W - (bay ? 500 : 40), 1500), availH = H - (phone ? 330 : 270); // 'bay': side margins kept free for the pulled-out cover
+      let best = null;
+      for (let k = 1; k <= (phone ? 1 : 3); k++) {
+        const per = Math.ceil(n / k), band = Math.min(40, Math.floor(availH / per)), sw = Math.min(980, Math.floor((availW - (k - 1) * 56) / k));
+        if (k > 1 && sw < 400) continue;
+        if (!best || band > best.band + 3) best = { per, band, sw };
+      }
+      w = Math.max(10, best.band); S = phone ? Math.min(W - 56, 560) : best.sw; groups = chunk(items, best.per);
     } else {
-      w = 36; S = 230;
-      const m = Math.max(5, Math.min(16, Math.floor((H - 280) / 36)));
-      groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
+      // Jewel cases on their sides in as many columns as fit, as large as the screen allows.
+      const bay = W >= 1000, availW = Math.min(W - (bay ? 500 : phone ? 36 : 40), 1500), availH = H - (phone ? 330 : 300);
+      let best = null;
+      for (let c = 1; c <= (phone ? 1 : 4); c++) {
+        const per = Math.ceil(n / c), ch = Math.min(phone ? 44 : 64, Math.floor((availH - 24) / per)), rl = Math.min(560, Math.floor((availW - (c - 1) * 56) / c) - 24);
+        if (c > 1 && rl < 300) continue;
+        if (!best || ch > best.ch + 3) best = { per, ch, rl: phone ? Math.min(W - 70, 330) : rl };
+      }
+      w = Math.max(26, best.ch); S = best.rl; groups = chunk(items, best.per);
     }
-    shelfS = cd ? 230 : 260; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', shelfS + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? (W < 600 ? Math.min(W - 70, 320) : 340) + 'px' : '230px');
+    shelfS = F; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', F + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', S + 'px');
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
@@ -504,12 +522,12 @@ function mountGallery(root, all, onPick) {
         } else b.dataset.s = Math.floor(rnd(i, 26, 9) * 5);
         if (!cd) {
           // Real records are all the same size and the spines are thin. Colour comes from the album's own cover.
-          const room = S - 70;
-          b.style.setProperty('--vh', BAND + 'px'); b.style.setProperty('--vw', S + 'px');
-          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 17).toFixed(1) + 'px');
-          b.style.setProperty('--tf', (BAND >= 13 ? 8.5 : 8) + 'px');
-          // The artist is never cut: its type keeps shrinking until the whole name fits.
-          b.style.setProperty('--af', Math.max(4.5, Math.min(BAND >= 13 ? 8.5 : 8, (room * .42) / (it.artist.length * .62))).toFixed(1) + 'px');
+          const room = S - (S * .055 + 6) - w * 3.4;
+          b.style.setProperty('--vh', w + 'px'); b.style.setProperty('--vw', S + 'px');
+          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * Math.min(17, w * .6)).toFixed(1) + 'px');
+          // Title and artist are both shown in full: one size, shrunk until the pair fits the spine.
+          const f = fitPair(it.name, it.artist, room, Math.min(17, w * .5), 20, true, true, .09);
+          b.style.setProperty('--tf', f.toFixed(1) + 'px'); b.style.setProperty('--af', (f * .94).toFixed(1) + 'px');
           const yr = parseInt(it.year, 10), age = Number.isFinite(yr) ? Math.min(1, Math.max(0, (new Date().getFullYear() - yr) / 55)) : .35;
           const wear = Math.min(1, age * .8 + rnd(i, 33, 9) * .2);
           b.dataset.l = Math.floor(rnd(i, 34, 9) * 3); b.dataset.k = ((q) => q < 30 ? 'solid' : q < 72 ? 'cream' : 'dark')(Math.floor(rnd(i, 35, 9) * 100));
@@ -524,8 +542,9 @@ function mountGallery(root, all, onPick) {
             sampleCover(it.img).then(c => { if (c) tone(b, c, wear); });
           });
         } else {
-          const room = (W < 600 ? Math.min(W - 70, 320) : 340) - 26 - 8 - 20 - 40; // case width minus hinge, margins, padding, grade badge
-          b.style.setProperty('--af', Math.max(5, Math.min(13, (room * .52) / (it.artist.length * .86))).toFixed(1) + 'px');
+          const room = S - (w * .6 + 6) - (w * .8 + 6) - 24, f1 = Number(b.dataset.f) === 1;
+          const f = fitPair(it.name, it.artist, room, Math.min(22, w * .34), 14, false, !f1, .07);
+          b.style.setProperty('--tf', f.toFixed(1) + 'px'); b.style.setProperty('--af', (f * .96).toFixed(1) + 'px');
         }
         b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine">${cd ? '<i class="rec-hinge"></i>' : `<img class="rec-chip" alt="" src="${url}">`}${cd ? '' : '<i class="rec-wear"></i>'}<span class="rec-t">${cd ? `<b>${esc(it.artist)}</b><i>${esc(it.name)}</i>` : `<b>${esc(it.name)}</b><i>${esc(it.artist)}</i>`}</span>${cd ? '' : '<em class="rec-cat"></em>'}${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);
@@ -536,13 +555,27 @@ function mountGallery(root, all, onPick) {
   }
   // Place the pulled-out cover so it stays on screen, and say where it grows from.
   function aim(rec) {
-    const cd = variant === 6, S = shelfS, r = rec.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const cd = variant === 6, r = rec.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, S = shelfS;
+    // The side margins are kept free for the cover: it appears in the nearer margin, level with the record, covering nothing.
+    const tws = [...shelf.querySelectorAll('.tower')].map(t => t.getBoundingClientRect()), left = Math.min(...tws.map(t => t.left)), right = Math.max(...tws.map(t => t.right));
+    const spaceL = left - 24, spaceR = W - right - 24, prefer = cx < W / 2 ? -1 : 1;
+    const side = (prefer > 0 ? spaceR : spaceL) >= 190 ? prefer : spaceR >= spaceL ? 1 : -1, room = (side > 0 ? spaceR : spaceL) - 36; // minus room for the record's own slide
+    const st = (k, v) => rec.style.setProperty(k, v + 'px');
+    rec.style.setProperty('--side', side);
+    if (room >= 190) {
+      // Beside the stack: the record slides out toward the free side and its cover appears next to the pile, covering nothing.
+      const F = Math.min(S, room), fl = side > 0 ? right + 28 : left - 28 - F, ft = Math.max(72, Math.min(cy - F / 2, H - F - 150));
+      st('--fs', F); st('--fx', fl - r.left - side * 22); st('--fy', ft - r.top); st('--slide', side * 22);
+      st('--dx', fl + F / 2 + side * F * .42 - F * .47 - r.left - side * 22); st('--dy', ft - r.top + F * .03);
+      rec.style.setProperty('--to', `${(side > 0 ? r.right : r.left) - fl}px ${cy - ft}px`);
+      return;
+    }
+    // Narrow screens have no side room: the cover rises over the stack instead.
     const need = cd ? S : S * 1.36, lift = cd ? 0 : 16;
     const fl = W < need + 28 ? 14 : Math.min(Math.max(cx - S / 2, 14), W - need - 14);
     const ft = Math.max(72, Math.min(cy - S / 2 - lift, Math.max(72, H - S - 150)));
-    const st = (k, v) => rec.style.setProperty(k, v + 'px');
-    st('--fx', fl - r.left); st('--fy', ft - r.top + lift); st('--dx', fl - r.left + S * .42); st('--dy', ft - r.top + lift + S * .03);
-    rec.style.setProperty('--to', `${cx - fl}px ${cy - ft}px`);
+    st('--fs', Math.min(S, W - 28)); st('--slide', 14); st('--fx', fl - r.left); st('--fy', ft - r.top + lift); st('--dx', fl - r.left + S * .42); st('--dy', ft - r.top + lift + S * .03);
+    rec.style.setProperty('--side', 1); rec.style.setProperty('--to', `${cx - fl}px ${cy - ft}px`);
   }
   shelf.addEventListener('pointerover', e => { const r = e.target.closest('.rec'); if (r && !r.contains(e.relatedTarget)) aim(r); });
   shelf.addEventListener('focusin', e => { const r = e.target.closest('.rec'); if (r) aim(r); });

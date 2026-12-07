@@ -1012,3 +1012,28 @@ body.on-search .gallery.bg,body.on-search .gallery.bg *{pointer-events:none!impo
 .g-shelf.wheeling .rec:not(.on):hover + .rec:not(.on),.g-shelf.wheeling .rec:not(.on):has(+ .rec:hover):not(.on){translate:var(--sx,0) 0}
 .g-in:has(.rec:hover) .rec:not(:hover){opacity:1}
 .g-shelf.vinyl .g-in:has(.rec.on) .rec:not(.on){opacity:1}
+
+/* ---- Scaled to the screen: sizes come from per-spine vars; the cover slides out beside the stack ---- */
+.g-shelf.vinyl .rec-t{left:calc(var(--vw) * .055 + 6px);right:calc(var(--vh) * 3.4)}
+.g-shelf.vinyl .rec-t b{font-size:var(--tf,9px);max-width:none;overflow:visible;text-overflow:clip;flex:none}
+.g-shelf.vinyl .rec-t i{font-size:var(--af,9px)}
+.g-shelf.vinyl .rec-t i::before{margin-right:calc(var(--af,9px) * .9)}
+.g-shelf.vinyl .rec-cat{font-size:calc(var(--vh) * .3);right:calc(var(--vh) * 1.05)}
+.g-shelf.vinyl .rec-tier{font-size:calc(var(--vh) * .45);right:calc(var(--vh) * .3)}
+.g-shelf.vinyl .rec:hover,.g-shelf.vinyl .rec:focus-visible,.g-shelf.vinyl .rec.on{transform:translateX(var(--slide,16px))}
+.g-shelf.cd .rec:hover,.g-shelf.cd .rec:focus-visible,.g-shelf.cd .rec.on{transform:translateX(var(--slide,14px))}
+.g-shelf.cd .rec:hover .rec-face,.g-shelf.cd .rec:focus-visible .rec-face,.g-shelf.cd .rec.on .rec-face{transform:perspective(900px) rotateY(calc(var(--side,1) * -8deg))}
+.rec-disc{transform:translateX(calc(-55% * var(--side,1)))}
+.rec:hover .rec-disc,.rec:focus-visible .rec-disc,.rec.on .rec-disc{transform:none}
+.g-shelf.cd .rec-hinge{width:calc(var(--rw) * .6)}
+.g-shelf.cd .rec-hinge::before,.g-shelf.cd .rec-hinge::after{width:calc(var(--rw) * .12);height:calc(var(--rw) * .12);margin-top:calc(var(--rw) * -.06)}
+.g-shelf.cd .rec-hinge::before{left:calc(var(--rw) * .14)}.g-shelf.cd .rec-hinge::after{left:calc(var(--rw) * .36)}
+.g-shelf.cd .rec-t{left:calc(var(--rw) * .6 + 6px);right:calc(var(--rw) * .8 + 6px);padding:0 10px;gap:12px}
+.g-shelf.cd .rec-t b{font-size:var(--af,13px);max-width:none;flex:none;overflow:visible;text-overflow:clip}
+.g-shelf.cd .rec[data-f="1"] .rec-t b{font-size:var(--af,13px)}
+.g-shelf.cd .rec-t i{font-size:var(--tf,13px);flex:none;min-width:0;overflow:visible;text-overflow:clip;white-space:nowrap}
+.g-shelf.cd .rec-tier{right:calc(var(--rw) * .22);height:calc(var(--rw) * .42);min-width:calc(var(--rw) * .46);font-size:calc(var(--rw) * .26)}
+.g-shelf.cd .tower::after{left:-20px;right:-20px}
+.g-shelf.vinyl .g-in,.g-shelf.cd .g-in{max-width:none;width:100%;box-sizing:border-box}
+.rec-face em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-face b{white-space:nowrap}
