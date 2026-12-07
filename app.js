@@ -503,6 +503,9 @@ function mountGallery(root, all, onPick) {
       w = Math.max(26, best.ch); S = best.rl; groups = chunk(items, best.per);
     }
     shelfS = F; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', F + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', S + 'px');
+    // Uniform lettering: most spines share one size (the median of what each needs); only the longest names go smaller.
+    let uni = 0;
+    if (!cd) { const fs_ = items.map(it => fitPair(it.name, it.artist, S - w * 6.8, Math.min(17, w * .5), 20, true, true, .09)).sort((a, b) => a - b); uni = fs_[Math.floor(fs_.length * .5)]; }
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
@@ -522,18 +525,18 @@ function mountGallery(root, all, onPick) {
         } else b.dataset.s = Math.floor(rnd(i, 26, 9) * 5);
         if (!cd) {
           // Real records are all the same size and the spines are thin. Colour comes from the album's own cover.
-          const room = S - (S * .055 + 6) - w * 3.4;
+          const room = S - w * 6.8; // symmetric side space, so the lettering sits dead centre
           b.style.setProperty('--vh', w + 'px'); b.style.setProperty('--vw', S + 'px');
           b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * Math.min(17, w * .6)).toFixed(1) + 'px');
           // Title and artist are both shown in full: one size, shrunk until the pair fits the spine.
-          const f = fitPair(it.name, it.artist, room, Math.min(17, w * .5), 20, true, true, .09);
+          const f = Math.min(uni, fitPair(it.name, it.artist, room, Math.min(17, w * .5), 20, true, true, .09));
           b.style.setProperty('--tf', f.toFixed(1) + 'px'); b.style.setProperty('--af', (f * .94).toFixed(1) + 'px');
           const yr = parseInt(it.year, 10), age = Number.isFinite(yr) ? Math.min(1, Math.max(0, (new Date().getFullYear() - yr) / 55)) : .35;
           const wear = Math.min(1, age * .8 + rnd(i, 33, 9) * .2);
-          b.dataset.l = Math.floor(rnd(i, 34, 9) * 3); b.dataset.k = ((q) => q < 30 ? 'solid' : q < 72 ? 'cream' : 'dark')(Math.floor(rnd(i, 35, 9) * 100));
+          b.dataset.l = 1; b.dataset.k = 'solid'; // one uniform style: cover colour, centred title • artist, same font on every record
           if (wear > .5 && rnd(i, 36, 9) < .35) b.classList.add('split');
           b.style.setProperty('--wear', wear.toFixed(2)); b.style.setProperty('--rot', ((rnd(i, 37, 9) - .5) * .12).toFixed(2) + 'deg');
-          b.style.setProperty('--fam', FAMS[Math.floor(rnd(i, 41, 9) * FAMS.length)]);
+          b.style.setProperty('--fam', FAMS[0]);
           ['a', 'b', 'c', 'd'].forEach((k, n) => b.style.setProperty('--cj-' + k, (rnd(i, 43 + n, 9) * 1.4).toFixed(1) + 'px'));
           const cat = ['SD', 'LP', 'ST', 'XL', 'MS'][Math.floor(rnd(i, 50, 9) * 5)] + ' ' + (1000 + Math.floor(rnd(i, 51, 9) * 8999));
           queueMicrotask(() => { // runs once the spine markup below exists
@@ -545,6 +548,9 @@ function mountGallery(root, all, onPick) {
           const room = S - (w * .6 + 6) - (w * .8 + 6) - 24, f1 = Number(b.dataset.f) === 1;
           const f = fitPair(it.name, it.artist, room, Math.min(22, w * .34), 14, false, !f1, .07);
           b.style.setProperty('--tf', f.toFixed(1) + 'px'); b.style.setProperty('--af', (f * .96).toFixed(1) + 'px');
+          // A flat case shows no artwork: just a block of the cover's colour (muted), with the artist and title.
+          const flat = c => { const g = Math.round(.3 * c[0] + .59 * c[1] + .11 * c[2]), m = c.map(v => Math.round((v * .65 + g * .35) * .85)); b.style.setProperty('--cc', `rgb(${m[0]},${m[1]},${m[2]})`); };
+          flat(fallbackRGB(i)); sampleCover(it.img).then(c => { if (c) flat(c); });
         }
         b.innerHTML = `${cd ? '' : '<i class="rec-disc"></i>'}<span class="rec-spine">${cd ? '<i class="rec-hinge"></i>' : `<img class="rec-chip" alt="" src="${url}">`}${cd ? '' : '<i class="rec-wear"></i>'}<span class="rec-t">${cd ? `<b>${esc(it.artist)}</b><i>${esc(it.name)}</i>` : `<b>${esc(it.name)}</b><i>${esc(it.artist)}</i>`}</span>${cd ? '' : '<em class="rec-cat"></em>'}${it.tier ? `<i class="g-badge rec-tier t-${it.tier}">${it.tier}</i>` : ''}</span><span class="rec-face"><img alt="" src="${url}"><b>${esc(it.name)}</b><em>${esc(it.artist)}</em></span>`;
         row.appendChild(b);

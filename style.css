@@ -1037,3 +1037,12 @@ body.on-search .gallery.bg,body.on-search .gallery.bg *{pointer-events:none!impo
 .g-shelf.vinyl .g-in,.g-shelf.cd .g-in{max-width:none;width:100%;box-sizing:border-box}
 .rec-face em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rec-face b{white-space:nowrap}
+
+/* Vinyl: one uniform style. Title and artist centred on every spine, one typeface, all caps. */
+.g-shelf.vinyl .rec-t{left:calc(var(--vh) * 3.4);right:calc(var(--vh) * 3.4);justify-content:center}
+.g-shelf.vinyl .rec{--fam:"Helvetica Neue",Helvetica,Arial,sans-serif}
+.g-shelf.vinyl .rec-t b,.g-shelf.vinyl .rec-t i{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;text-transform:uppercase}
+.g-shelf.vinyl .rec-spine{background:var(--paper,#555)}
+/* CD: no artwork on the spine, only a flat block of its colour */
+.g-shelf.cd .rec-spine::before{background:var(--cc,#555);filter:none;transform:none;opacity:.55;left:calc(var(--rw) * .6 + 6px);right:8px;top:4px;bottom:4px;clip-path:none}
+.g-shelf.cd .rec-t::before{background:var(--cc,#777);filter:saturate(1.4) brightness(1.3)}
