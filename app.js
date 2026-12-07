@@ -434,7 +434,7 @@ function mountGallery(root, all, onPick) {
       // A stack of records lying on their sides, spines out: thin full-width bands of varying height.
       // S = stack width; the pulled-out cover stays a fixed size (shelfS, set below).
       w = 30; S = W < 600 ? Math.min(W - 56, 560) : Math.min(560, Math.floor((W - 160) / (n > 14 ? 2 : 1)));
-      const m = Math.max(6, Math.floor((H - 260) / 31));
+      const m = Math.max(8, Math.floor((H - 260) / 20));
       groups = chunk(items, Math.ceil(n / Math.ceil(n / m)));
     } else {
       w = 36; S = 230;
@@ -460,10 +460,10 @@ function mountGallery(root, all, onPick) {
           b.dataset.f = Math.floor(rnd(i, 24, 9) * 3);
         } else b.dataset.s = Math.floor(rnd(i, 26, 9) * 5);
         if (!cd) {
-          const bh = 22 + Math.round(rnd(i, 27, 9) * 14), room = S - 24 - 24 - 46;
-          b.style.setProperty('--vh', bh + 'px'); b.style.setProperty('--vw', (S - Math.round(rnd(i, 28, 9) * 18)) + 'px');
-          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 16).toFixed(1) + 'px');
-          b.style.setProperty('--tf', (bh >= 30 ? 14 : bh >= 26 ? 13 : 12) + 'px');
+          const bh = 20, room = S - 24 - 24 - 46;
+          b.style.setProperty('--vh', bh + 'px'); b.style.setProperty('--vw', S + 'px');
+          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 5).toFixed(1) + 'px');
+          b.style.setProperty('--tf', '11.5px');
           // A real-looking sleeve spine: paper stock, printed lettering, and wear that grows with the album's age.
           const PAPER = [['#efe6d0', 0], ['#e6d9b8', 0], ['#f4f1e8', 0], ['#d3c19a', 0], ['#c8372d', 1], ['#243b6b', 1], ['#1d5c63', 1], ['#dba92b', 0], ['#171615', 1], ['#7d2530', 1], ['#35603f', 1], ['#e0742c', 0], ['#bfb299', 0], ['#2d2c31', 1], ['#e8b4b0', 0], ['#9fb7c9', 0]];
           const [paper, dark] = PAPER[Math.floor(rnd(i, 31, 9) * PAPER.length)], stripe = PAPER[Math.floor(rnd(i, 32, 9) * PAPER.length)][0];
@@ -472,7 +472,7 @@ function mountGallery(root, all, onPick) {
           const dec = Math.floor(rnd(i, 34, 9) * 5), set = (k, v) => b.style.setProperty(k, v);
           set('--paper', paper); set('--stripe', stripe === paper ? '#171615' : stripe);
           set('--pink', dark ? (rnd(i, 35, 9) < .3 ? '#f2d34a' : '#f3ead3') : '#1c1a17');
-          set('--wear', wear.toFixed(2)); set('--rot', ((rnd(i, 36, 9) - .5) * .5).toFixed(2) + 'deg');
+          set('--wear', wear.toFixed(2)); set('--rot', ((rnd(i, 36, 9) - .5) * .2).toFixed(2) + 'deg');
           set('--b1x', Math.round(rnd(i, 37, 9) * 100) + '%'); set('--b2x', Math.round(rnd(i, 38, 9) * 100) + '%');
           set('--sc1', Math.round(5 + rnd(i, 39, 9) * 88) + '%'); set('--sc2', Math.round(5 + rnd(i, 40, 9) * 88) + '%');
           set('--tl', dec === 1 || dec === 4 ? '9%' : '18px');
@@ -481,7 +481,7 @@ function mountGallery(root, all, onPick) {
           set('--up', rnd(i, 42, 9) < .7 ? 'uppercase' : 'none');
           ['a', 'b', 'c', 'd'].forEach((k, n) => set('--cj-' + k, (rnd(i, 43 + n, 9) * 2.6).toFixed(1) + 'px'));
           // The artist is never cut: its type keeps shrinking until the whole name fits.
-          b.style.setProperty('--af', Math.max(5, Math.min(bh >= 28 ? 13 : 11.5, (room * .46) / (it.artist.length * .64))).toFixed(1) + 'px');
+          b.style.setProperty('--af', Math.max(5, Math.min(10.5, (room * .46) / (it.artist.length * .64))).toFixed(1) + 'px');
         } else {
           const room = (W < 600 ? Math.min(W - 70, 320) : 340) - 26 - 8 - 20 - 40; // case width minus hinge, margins, padding, grade badge
           b.style.setProperty('--af', Math.max(5, Math.min(13, (room * .52) / (it.artist.length * .86))).toFixed(1) + 'px');
@@ -514,6 +514,24 @@ function mountGallery(root, all, onPick) {
     if (noHover.matches && !b.classList.contains('on')) { unpull(); aim(b); b.classList.add('on'); return; }
     if (shelfItems[+b.dataset.i]) onPick(shelfItems[+b.dataset.i], b.querySelector('.rec-face'));
   });
+  // Scroll-driven reveal: with the pointer over a stack, the wheel walks the pulled-out record up and down it, like a carousel.
+  let wacc = 0, wheelAt = 0;
+  shelf.addEventListener('wheel', e => {
+    if (variant !== 5) return;
+    const t = [...shelf.querySelectorAll('.vstack')].find(v => { const r = v.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+    if (!t) return;
+    const recs = [...t.querySelectorAll('.rec')];
+    let cur = recs.findIndex(r => r.classList.contains('on'));
+    if (cur < 0) { const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('.rec'); cur = hit ? recs.indexOf(hit) : -1; }
+    wacc += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    if (Math.abs(wacc) < 36) { e.preventDefault(); return; }
+    const dir = Math.sign(wacc); wacc = 0;
+    const nx = cur < 0 ? (dir > 0 ? 0 : recs.length - 1) : cur + dir;
+    if (nx < 0 || nx >= recs.length) return; // end of the stack: let the page scroll
+    e.preventDefault(); wheelAt = performance.now();
+    unpull(); shelf.classList.add('wheeling'); aim(recs[nx]); recs[nx].classList.add('on');
+  }, { passive: false });
+  shelf.addEventListener('pointermove', e => { if (performance.now() - wheelAt > 250 && shelf.classList.contains('wheeling')) { shelf.classList.remove('wheeling'); unpull(); } });
   function frame() {
     if (!root.isConnected) return;
     const still = calm(), now = performance.now(), idle = now - touched;
@@ -692,7 +710,7 @@ function home() {
     const v = curGal(), g = view.querySelector('.gal-switch');
     view.querySelectorAll('[data-gal]').forEach(b => b.classList.toggle('on', +b.dataset.gal === v));
     g.querySelector('.gs-name').textContent = GALS[v][1];
-    const h = view.querySelector('.hb-hint'); if (h) h.textContent = v >= 5 ? 'hover to pull one out' : 'drag to explore';
+    const h = view.querySelector('.hb-hint'); if (h) h.textContent = v === 5 ? 'hover or scroll to pull one out' : v >= 5 ? 'hover to pull one out' : 'drag to explore';
   };
   markGal();
   view.querySelector('.gal-switch').onclick = e => {

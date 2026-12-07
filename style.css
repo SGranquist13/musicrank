@@ -991,3 +991,15 @@ body.on-search .gallery.bg,body.on-search .gallery.bg *{pointer-events:none!impo
 .g-shelf.vinyl .rec-t i{font-style:normal;font-weight:600;letter-spacing:.02em;opacity:calc(.95 - var(--wear,.3) * .22)}
 /* grade as a little price sticker */
 .g-shelf.vinyl .rec-tier{z-index:4;right:10px;width:19px;min-width:19px;height:19px;padding:0;border-radius:50%;background:#f6f1e3;color:#1c1a17;font:800 11px/1 "Helvetica Neue",Arial,sans-serif;display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.18);transform:translateY(-50%) rotate(-8deg)}
+
+/* thinner records, and wheel-driven reveal */
+.g-shelf.vinyl .rec-t{gap:10px}
+.g-shelf.vinyl .rec-tier{right:8px;width:14px;min-width:14px;height:14px;font-size:8.5px}
+.g-shelf.vinyl .rec-spine::after{background-size:100% 100%}
+.g-shelf.wheeling .rec:not(.on){pointer-events:none}
+/* while the wheel drives the reveal, a pointer left resting on another record doesn't also pull it out */
+.g-shelf.wheeling .rec:not(.on):hover{transform:none;z-index:auto}
+.g-shelf.wheeling .rec:not(.on):hover .rec-face,.g-shelf.wheeling .rec:not(.on):hover .rec-disc{opacity:0;transform:scale(.3)}
+.g-shelf.wheeling .rec:not(.on):hover + .rec:not(.on),.g-shelf.wheeling .rec:not(.on):has(+ .rec:hover):not(.on){translate:var(--sx,0) 0}
+.g-in:has(.rec:hover) .rec:not(:hover){opacity:1}
+.g-shelf.vinyl .g-in:has(.rec.on) .rec:not(.on){opacity:1}
