@@ -431,22 +431,21 @@ function mountGallery(root, all, onPick) {
     if (!n) return;
     let S, groups, w;
     if (!cd) {
-      // Tall, wide LP spines: bigger than before so the type is readable. Rows scroll if they can't all fit.
-      w = 58; const maxPer = Math.max(3, Math.floor((W - (W < 600 ? 56 : 140)) / (w + 6)));
-      const fit = Math.max(1, Math.floor((H - 220) / 330));
-      const rowsN = Math.max(1, Math.ceil(n / maxPer), Math.min(fit, Math.ceil(n / 5)));
-      S = Math.round(Math.max(250, Math.min(380, (H - 220) / rowsN - 70)));
-      groups = chunk(items, Math.ceil(n / rowsN));
+      // A stack of records lying on their sides, spines out: thin full-width bands of varying height.
+      // S = stack width; the pulled-out cover stays a fixed size (shelfS, set below).
+      w = 30; S = W < 600 ? Math.min(W - 56, 560) : Math.min(560, Math.floor((W - 160) / (n > 14 ? 2 : 1)));
+      const m = Math.max(6, Math.floor((H - 260) / 31));
+      groups = chunk(items, Math.ceil(n / Math.ceil(n / m)));
     } else {
       w = 36; S = 230;
       const m = Math.max(5, Math.min(16, Math.floor((H - 280) / 36)));
       groups = chunk(items, Math.ceil(n / Math.max(Math.ceil(n / m), Math.min(3, Math.ceil(n / 6)))));
     }
-    shelfS = Math.min(S, 290); shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', shelfS + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? (W < 600 ? Math.min(W - 70, 320) : 340) + 'px' : '230px');
+    shelfS = cd ? 230 : 260; shelf.style.setProperty('--rs', S + 'px'); shelf.style.setProperty('--fs', shelfS + 'px'); shelf.style.setProperty('--rw', w + 'px'); shelf.style.setProperty('--rl', cd ? (W < 600 ? Math.min(W - 70, 320) : 340) + 'px' : '230px');
     const inner = document.createElement('div'); inner.className = 'g-in';
     let idx = 0;
     for (const g of groups) {
-      const row = document.createElement('div'); row.className = cd ? 'tower' : 'g-row';
+      const row = document.createElement('div'); row.className = 'tower' + (cd ? '' : ' vstack');
       for (const it of g) {
         const i = idx++, b = document.createElement('button'); b.type = 'button'; b.className = 'rec'; b.dataset.i = i; shelfItems.push(it);
         b.setAttribute('aria-label', `${it.name} by ${it.artist}${it.tier ? ', graded ' + it.tier : ''}`);
@@ -459,16 +458,14 @@ function mountGallery(root, all, onPick) {
           b.style.setProperty('--sx', ((rnd(i, 22, 9) - .5) * 20).toFixed(1) + 'px');
           b.style.setProperty('--rot', ((rnd(i, 23, 9) - .5) * .9).toFixed(2) + 'deg');
           b.dataset.f = Math.floor(rnd(i, 24, 9) * 3);
-        } else {
-          b.style.setProperty('--w', (w - 8 + Math.round(rnd(i, 25, 9) * 16)) + 'px');
-          b.dataset.s = Math.floor(rnd(i, 26, 9) * 3);
-        }
-        if (!cd && rnd(i, 3, 9) < .12) { b.style.setProperty('--lean', ((rnd(i, 4, 9) < .5 ? -1 : 1) * (1.4 + rnd(i, 5, 9) * .8)).toFixed(1) + 'deg'); b.classList.add('lean'); }
+        } else b.dataset.s = Math.floor(rnd(i, 26, 9) * 5);
         if (!cd) {
-          // Shrink long titles and artists a step so they fit the spine instead of being cut off.
-          const avail = S - (w + 8) - 52, fit = (len, max, min) => Math.max(min, Math.min(max, Math.floor(avail / (Math.max(len, 1) * .62))));
+          const bh = 22 + Math.round(rnd(i, 27, 9) * 14), room = S - 24 - 24 - 46;
+          b.style.setProperty('--vh', bh + 'px'); b.style.setProperty('--vw', (S - Math.round(rnd(i, 28, 9) * 18)) + 'px');
+          b.style.setProperty('--sx', ((rnd(i, 29, 9) - .5) * 16).toFixed(1) + 'px');
+          b.style.setProperty('--tf', (bh >= 30 ? 14 : bh >= 26 ? 13 : 12) + 'px');
           // The artist is never cut: its type keeps shrinking until the whole name fits.
-          b.style.setProperty('--tf', fit(it.name.length, 16, 9) + 'px'); b.style.setProperty('--af', fit(it.artist.length, 12.5, 5) + 'px');
+          b.style.setProperty('--af', Math.max(5, Math.min(bh >= 28 ? 13 : 11.5, (room * .46) / (it.artist.length * .64))).toFixed(1) + 'px');
         } else {
           const room = (W < 600 ? Math.min(W - 70, 320) : 340) - 26 - 8 - 20 - 40; // case width minus hinge, margins, padding, grade badge
           b.style.setProperty('--af', Math.max(5, Math.min(13, (room * .52) / (it.artist.length * .86))).toFixed(1) + 'px');
